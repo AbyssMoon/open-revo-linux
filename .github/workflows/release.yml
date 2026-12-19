@@ -13,7 +13,7 @@ jobs:
     # Старая glibc — архив запустится на большем числе дистрибутивов.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Версия тега совпадает с Cargo.toml
         run: |
@@ -24,7 +24,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev
 
       - name: Кеш тулчейна
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: |
             .toolchain/qt
@@ -41,13 +41,15 @@ jobs:
       - name: Пакет .deb
         run: ./scripts/make-deb.sh --no-build
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
+          if-no-files-found: error
           name: portable
           path: dist/openrevo-portable.tar.xz
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
+          if-no-files-found: error
           name: deb
           path: dist/openrevo_*_amd64.deb
 
@@ -59,9 +61,9 @@ jobs:
       - name: Инструменты сборки RPM
         run: dnf install -y --setopt=install_weak_deps=False git rpm-build systemd-rpm-macros xz tar
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: portable
           path: dist
@@ -71,8 +73,9 @@ jobs:
           tar -C dist -xf dist/openrevo-portable.tar.xz
           ./scripts/make-rpm.sh --no-build
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
+          if-no-files-found: error
           name: rpm
           path: dist/openrevo-*.rpm
 
@@ -82,9 +85,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           path: dist
           merge-multiple: true

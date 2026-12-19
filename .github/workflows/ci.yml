@@ -10,7 +10,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Проверка выбора GCC и обработки ошибок DKMS
         run: bash scripts/test-driver-build.sh
@@ -74,7 +74,7 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False \
               kernel-devel gcc make elfutils-libelf-devel findutils patch git curl-minimal
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Драйвер собирается
         run: ./scripts/build-driver.sh "$(ls /usr/src/kernels | sort -V | tail -1)"
