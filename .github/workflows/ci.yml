@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
+  workflow_call:
   pull_request:
 
 jobs:
@@ -9,6 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
+      - name: Проверка выбора GCC и обработки ошибок DKMS
+        run: bash scripts/test-driver-build.sh
 
       - name: Системные зависимости
         run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev
@@ -33,7 +38,7 @@ jobs:
         # многоцветных LED, на нём tuxedo_keyboard не линкуется.
         run: |
           set -o pipefail
-          sudo apt-get install -y linux-headers-generic
+          sudo apt-get install -y linux-headers-generic dkms
           kver=$(ls /usr/src | sed -n 's/^linux-headers-\(.*-generic\)$/\1/p' | sort -V | tail -1)
           # Ядро может быть собрано не тем gcc, что стоит по умолчанию.
           cc=$(sed -n 's/^CONFIG_CC_VERSION_TEXT="\(x86_64-linux-gnu-\)\?\(gcc-[0-9]*\).*/\2/p' \
@@ -46,16 +51,28 @@ jobs:
               exit 1
           }
 
+          # Проверяем команду MAKE из поставляемого dkms.conf без загрузки модулей.
+          ver=$(cat third_party/tuxedo-drivers/VERSION)
+          src="/usr/src/openrevo-drivers-$ver"
+          sudo cp -r third_party/tuxedo-drivers/src "$src"
+          sudo cp packaging/common/build-module.sh "$src/"
+          sed "s/@VERSION@/$ver/" packaging/common/dkms.conf | sudo tee "$src/dkms.conf" >/dev/null
+          sudo dkms add -m openrevo-drivers -v "$ver"
+          sudo dkms build -m openrevo-drivers -v "$ver" -k "$kver"
+
   driver-fedora:
     # Ядро Fedora новее, чем у Ubuntu LTS: ловим поломки API ядра заранее.
     runs-on: ubuntu-24.04
-    container: fedora:44
+    strategy:
+      matrix:
+        fedora: [44, 45]
+    container: fedora:${{ matrix.fedora }}
     steps:
       - name: Заголовки ядра и инструменты
         # git — до checkout, иначе он скачает архив без .git и git diff ниже не сработает.
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-              kernel-devel gcc make elfutils-libelf-devel findutils patch git curl
+              kernel-devel gcc make elfutils-libelf-devel findutils patch git curl-minimal
 
       - uses: actions/checkout@v4
 

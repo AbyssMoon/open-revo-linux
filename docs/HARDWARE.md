@@ -23,7 +23,7 @@
 и световой полосы, которых на этой плате нет, — поэтому его не используем.
 
 Используем [tuxedo-drivers](https://gitlab.com/tuxedocomputers/development/packages/tuxedo-drivers)
-(`third_party/tuxedo-drivers`, версия в `UPSTREAM`) с двумя патчами:
+(`third_party/tuxedo-drivers`, версия в `UPSTREAM`) с пятью патчами:
 
 1. `0001-mechrevo-vendor.patch` — пропускает MECHREVO через
    `tuxedo_compatibility_check` (из AUR `mechrevo-drivers-dkms`).
@@ -31,15 +31,35 @@
    драйвер проверяет `GXxHRXx`: `uniwill_profile_v1_three_profs`,
    `uniwill_custom_profile_mode_needed`, USB powershare / автозагрузка от сети.
    `dmi_match()` сравнивает строку целиком, поэтому без патча драйвер
-   загружается, но `R_UW_PROFS_AVAILABLE` возвращает 0 и запись режима
-   игнорируется.
+   загружается, но `R_UW_PROFS_AVAILABLE` возвращает 0 и Open Revo
+   блокирует выбор режима.
 3. `0003-mechrevo-charge-limit.patch` — ioctl для лимита заряда (см. ниже). Работают только
    на платах из списка в `uw_has_mechrevo_charge_limit()`, на остальных — `EOPNOTSUPP`.
+4. `0004-profile-errors.patch` — проверяет результат чтения перед записью режима,
+   передаёт ошибки EC и копирования аргумента через ioctl.
+5. `0005-x5sp4nag-experimental.patch` — по явному запросу сообщает приложению о трёх
+   режимах на 15X PRO.
 
 В пакет входят только `tuxedo_keyboard`, `uniwill_wmi`, `clevo_wmi`, `clevo_acpi`,
 `tuxedo_io` и `tuxedo_compatibility_check`. Модули `tuxedo_nb04_*` уже есть в
 ядре; DKMS-копии подменили бы их. `uniwill_laptop` занесён в чёрный список
 (как в tuxedo-drivers): он работает с тем же WMI.
+
+## 15X PRO
+
+Владелец WUJIE Series-X5SP4NAG (BIOS N.1.20MRO17, EC 1.20) подтвердил RGB на
+KDE Neon / Ubuntu 24.04, ядро 7.1.2-070102-generic. В приложенном отчёте о модифицированном
+драйвере описана запись office при уже активном office. Проверка переходов между
+режимами, температур, сна и мощности на штатном БП остаётся открытой.
+
+[Экспериментальный параметр](../README.md#15x-pro) меняет только ответ
+`R_UW_PROFS_AVAILABLE` при точном совпадении производителя MECHREVO, платы и BIOS.
+Версия EC отдельно не проверяется. Команды режима используют штатный путь записи
+в `0x0751`. Параметр не ограничивает прямой доступ через ioctl. Инициализация
+драйвера остаётся как в 0.3.0. Мы не добавляем для PRO копирование кривой вентиляторов
+в `0x0743–0x0747`, переключение бита 6 в `0x0727`, PowerShare и автозагрузку от сети.
+Карта регистров лимита заряда EC 2.12 на EC 1.20 не проверена. Штатные профили
+заряда, если их предоставляет прошивка, независимы от процентного лимита.
 
 ## Интерфейсы
 

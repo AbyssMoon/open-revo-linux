@@ -74,6 +74,7 @@ done
 
 # Исходники драйвера — собрать под ядро ноутбука (./build-driver.sh).
 mkdir -p "$OUT/driver"
+cp "$ROOT/packaging/common/build-module.sh" "$OUT/driver/"
 cp -r "$ROOT"/third_party/tuxedo-drivers/src "$OUT/driver/"
 cp "$ROOT"/third_party/tuxedo-drivers/{LICENSE,VERSION} "$OUT/driver/"
 

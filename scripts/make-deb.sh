@@ -39,6 +39,7 @@ install -Dm644 "$TD/LICENSE" "$PKG/usr/share/doc/openrevo/LICENSE.tuxedo-drivers
 S="$PKG/usr/src/openrevo-drivers-$DRV_VER"
 install -d "$S"
 cp -a "$TD/src/." "$S/"
+cp "$COMMON/build-module.sh" "$S/"
 sed "s/@VERSION@/$DRV_VER/" "$COMMON/dkms.conf" > "$S/dkms.conf"
 
 install -d "$PKG/DEBIAN"

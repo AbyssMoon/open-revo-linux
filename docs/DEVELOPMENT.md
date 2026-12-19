@@ -149,7 +149,9 @@ echo 4.26.0.1 > third_party/tuxedo-drivers/VERSION
 ```
 
 CI проверяет, что патчи ложатся на исходники и что `src/` совпадает с результатом
-`update-driver.sh`, и собирает драйвер под ядра Ubuntu и Fedora.
+`update-driver.sh`, и собирает драйвер под ядра Ubuntu generic (включая DKMS) и Fedora 44/45.
+Выбор GCC для всех форматов выполняет `packaging/common/build-module.sh`.
+Проверка без root — `bash scripts/test-driver-build.sh`.
 
 Установка в пакетах — `packaging/common/dkms-setup.sh`: собирает под все ядра с заголовками,
 удаляет из DKMS старые версии и перезагружает модули (при этом `tuxedo_io` сбрасывает режим —
@@ -170,9 +172,10 @@ CI проверяет, что патчи ложатся на исходники 
 
 ## Как добавить модель
 
-- Режимы: плата должна попасть в проверки `GXxHRXx`-подобной платы в
-  `patches/0002-…` (или в отдельный патч), затем `./scripts/update-driver.sh` и новая
-  ревизия в `VERSION`.
+- Начните с отчёта `probe`, DMI, версии EC и BIOS. Проверьте каждую функцию отдельно.
+  Включение `uniwill_profile_v1` также меняет инициализацию вентиляторов.
+  Пример отдельной проверки режимов — патч 0005. После изменения патчей выполните
+  `./scripts/update-driver.sh`, сверьте diff и обновите `VERSION`.
 - Замеры мощности (`SysInfo::mode_limits`) добавляйте только по реальным замерам на этой
   плате и показывайте только для неё.
 
@@ -180,15 +183,15 @@ CI проверяет, что патчи ложатся на исходники 
 
 Релиз собирает CI (`.github/workflows/release.yml`) по тегу `v*`:
 
-1. Обновите версию в `Cargo.toml` (`workspace.package.version`), раздел в `CHANGELOG.md`
+1. Обновите версию в `Cargo.toml` (`workspace.package.version`) и `Cargo.lock`, раздел в `CHANGELOG.md`
    и `%changelog` в `packaging/rpm/openrevo.spec`, закоммитьте.
 2. Проверьте на ноутбуке: `./scripts/make-rpm.sh` (или `make-deb.sh`), установка пакета,
    `openrevo status`.
 3. `git tag vX.Y.Z && git push origin main vX.Y.Z`.
 
 Дальше CI сам: переносная сборка и `.deb` на Ubuntu 24.04 (glibc 2.39 — запускается и на
-дистрибутивах постарше Fedora), из той же сборки RPM в контейнере `fedora:44`, релиз на GitHub
-с `openrevo-portable.tar.xz`, `openrevo-X.Y.Z-1.fc44.x86_64.rpm` и `openrevo_X.Y.Z_amd64.deb` —
+дистрибутивах постарше Fedora), из той же сборки RPM в контейнере `fedora:45`, релиз на GitHub
+с `openrevo-portable.tar.xz`, `openrevo-X.Y.Z-1.x86_64.rpm` и `openrevo_X.Y.Z_amd64.deb` —
 через `GITHUB_TOKEN`, отдельный токен не нужен. Описание релиза — раздел `## X.Y.Z` из
 CHANGELOG.md. Тег, не совпадающий с версией в `Cargo.toml`, сборку останавливает.
 

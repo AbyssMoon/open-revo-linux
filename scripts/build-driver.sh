@@ -17,7 +17,7 @@ OUT="$ROOT/build/driver"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 cp -r "$ROOT"/third_party/tuxedo-drivers/src/. "$OUT/"
-make -C "$KDIR" M="$OUT" -j"$(nproc)" modules
+sh "$ROOT/packaging/common/build-module.sh" "$KDIR" "$OUT" -j"$(nproc)"
 echo
 echo "Готово:"
 find "$OUT" -name '*.ko' -printf '  %P\n' | sort

@@ -11,7 +11,7 @@
 
 Name:           openrevo
 Version:        %{or_version}
-Release:        1%{?dist}
+Release:        1
 Summary:        Performance modes and charging profile for MECHREVO (Uniwill) laptops
 License:        GPL-3.0-or-later AND GPL-2.0-only
 URL:            https://github.com/AbyssMoon/open-revo-linux
@@ -50,6 +50,7 @@ install -Dm644 %{icon} %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/openr
 S=%{buildroot}%{_usrsrc}/openrevo-drivers-%{drv_version}
 install -d "$S"
 cp -a %{drvsrc}/src/. "$S/"
+cp %{pkgsrc}/build-module.sh "$S/"
 sed 's/@VERSION@/%{drv_version}/' %{pkgsrc}/dkms.conf > "$S/dkms.conf"
 
 install -d %{buildroot}%{_sharedstatedir}/openrevo
@@ -57,7 +58,7 @@ install -Dm644 %{licfile} %{buildroot}%{_defaultlicensedir}/openrevo/LICENSE
 install -Dm644 %{drvsrc}/LICENSE %{buildroot}%{_defaultlicensedir}/openrevo/LICENSE.tuxedo-drivers
 
 %post
-/opt/openrevo/libexec/dkms-setup.sh install %{drv_version}
+/opt/openrevo/libexec/dkms-setup.sh install %{drv_version} || exit 1
 %systemd_post openrevod.service
 if [ $1 -eq 1 ]; then
     systemctl enable --now openrevod.service || :
@@ -88,6 +89,9 @@ fi
 %dir %{_sharedstatedir}/openrevo
 
 %changelog
+* Sat Dec 19 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.4.0-1
+- Экспериментальные режимы 15X PRO, диагностика DKMS и выбор GCC
+
 * Thu Oct 29 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.3.0-1
 - Циклы батареи и напряжение заряда EC на вкладке «Батарея» и в openrevo status
 

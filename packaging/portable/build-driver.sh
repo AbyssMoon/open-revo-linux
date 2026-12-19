@@ -9,6 +9,6 @@ OUT="$HERE/driver/build"
 [ -d "$KDIR" ] || { echo "нет заголовков ядра: поставьте kernel-devel или linux-headers-$(uname -r)" >&2; exit 1; }
 rm -rf "$OUT"
 cp -r "$HERE/driver/src" "$OUT"
-make -C "$KDIR" M="$OUT" -j"$(nproc)" modules
+sh "$HERE/driver/build-module.sh" "$KDIR" "$OUT" -j"$(nproc)"
 echo
 echo "Готово: модули для ядра $(uname -r) в $OUT"

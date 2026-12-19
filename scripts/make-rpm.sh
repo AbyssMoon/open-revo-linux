@@ -1,5 +1,5 @@
 #!/bin/bash
-# Собирает RPM для Fedora → dist/openrevo-<версия>-1.<dist>.x86_64.rpm.
+# Собирает RPM для Fedora → dist/openrevo-<версия>-1.x86_64.rpm.
 # Root не нужен; ставить: sudo dnf install dist/openrevo-*.rpm
 #
 #   --no-build   взять уже собранную dist/openrevo-portable

@@ -17,18 +17,45 @@ unload() {
 
 case "$ACTION" in
     install)
-        # Старые версии драйвера: обновление пакета оставило бы их в DKMS.
-        for v in $(dkms status -m "$NAME" 2>/dev/null | sed -n "s|^$NAME/\([^,:]*\)[,:].*|\1|p" | sort -u); do
-            [ "$v" = "$VER" ] || dkms remove -m "$NAME" -v "$v" --all >/dev/null 2>&1 || true
-        done
-        dkms status -m "$NAME" -v "$VER" | grep -q . || dkms add -m "$NAME" -v "$VER" || true
-        # Под все ядра, для которых есть заголовки (в том числе установленное,
-        # но ещё не загруженное); новые ядра DKMS подхватит сам.
+        # Сначала собрать. При ошибке не удалять старые модули и не трогать демон.
+        if ! dkms status -m "$NAME" -v "$VER" | grep -q .; then
+            dkms add -m "$NAME" -v "$VER" || exit 1
+        fi
+        running=$(uname -r)
+        ready=
+        failed=
         for k in /lib/modules/*; do
             [ -e "$k/build" ] || continue
-            dkms install -m "$NAME" -v "$VER" -k "$(basename "$k")" >/dev/null 2>&1 || \
-                echo "openrevo: не удалось собрать драйвер для ядра $(basename "$k")" >&2
+            kernel=${k##*/}
+            if dkms build -m "$NAME" -v "$VER" -k "$kernel"; then
+                ready="$ready $kernel"
+            else
+                echo "openrevo: ошибка сборки для $kernel. Проверьте компилятор и журнал DKMS:" >&2
+                for log in /var/lib/dkms/"$NAME"/"$VER"/build/make.log /var/lib/dkms/"$NAME"/"$VER"/"$kernel"/*/log/make.log; do
+                    [ -f "$log" ] || continue
+                    echo "$log" >&2
+                    tail -n 25 "$log" >&2
+                done
+                failed=1
+            fi
         done
+        if [ -z "$ready" ]; then
+            echo "openrevo: нет собранных модулей. Проверьте заголовки ядра и ошибки выше." >&2
+            exit 1
+        fi
+        for kernel in $ready; do
+            dkms install -m "$NAME" -v "$VER" -k "$kernel" --force || exit 1
+        done
+        case " $ready " in
+            *" $running "*) ;;
+            *) echo "openrevo: для текущего ядра $running драйвер не установлен. Проверьте /lib/modules/$running/build и журнал сборки." >&2
+               exit 1 ;;
+        esac
+        if [ -z "$failed" ]; then
+            for v in $(dkms status -m "$NAME" 2>/dev/null | sed -n "s|^$NAME/\([^,:]*\)[,:].*|\1|p" | sort -u); do
+                [ "$v" = "$VER" ] || dkms remove -m "$NAME" -v "$v" --all || true
+            done
+        fi
         # Загруженные модули могли остаться от прошлой версии. Демон держит
         # /dev/tuxedo_io открытым, и tuxedo_io не выгрузится — останавливаем
         # демон на это время. uniwill_wmi при загрузке системы подтягивает udev

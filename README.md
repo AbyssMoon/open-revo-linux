@@ -34,6 +34,7 @@ laptops on Linux. Rust + Qt 6.*
 | Модель | Плата | BIOS | Статус |
 |---|---|---|---|
 | MECHREVO WUJIE 15X (无界15X, Ryzen 7 8845HS) | WUJIE15-GX5HRXG | N.1.14MRO50 | всё работает¹ |
+| MECHREVO WUJIE 15X PRO (Ryzen AI 9 365) | WUJIE Series-X5SP4NAG | N.1.20MRO17 | RGB и телеметрия по отчёту владельца. [Режимы экспериментальные](#15x-pro), лимит в процентах отключён |
 
 Почему «здоровье» батареи занижено (на нашем WUJIE 15X EC недозаряжает её на 1 В) — в
 [docs/RESEARCH.md](docs/RESEARCH.md#напряжение-заряда-и-износ-батареи).
@@ -42,17 +43,28 @@ laptops on Linux. Rust + Qt 6.*
 от сети, в том числе после перезагрузки; после сна и полного выключения — нет. См.
 [docs/HARDWARE.md](docs/HARDWARE.md).
 
-Другие MECHREVO и ноутбуки TongFang с WMI Uniwill, скорее всего, тоже подойдут: профиль
-заряда и Fn Lock работают на любой плате, которую понимает tuxedo-drivers, а для режимов
-плату нужно добавить в патч драйвера. См. [«Проверка своей модели»](#проверка-своей-модели).
+### 15X PRO
+
+На BIOS N.1.20MRO17 с EC 1.20 подсветка заработала уже в 0.3.0 после установки
+нужного GCC. Для неё включать эксперимент не требуется. В 0.4.0 режимы по умолчанию
+выключены. Если хотите их проверить, добавьте отдельный файл для modprobe и перезагрузитесь.
+
+```sh
+echo 'options tuxedo_io experimental_x5sp4nag=1' | sudo tee /etc/modprobe.d/openrevo-15x-pro.conf
+```
+
+После перезагрузки проверьте `cat /sys/module/tuxedo_io/parameters/experimental_x5sp4nag`
+(должно быть `Y`) и `openrevo status`. Три режима в статусе означают доступность команд.
+Изменение мощности на PRO пока не измерено. Демон может восстановить сохранённый режим.
+Для отключения удалите созданный файл и перезагрузитесь. [Границы поддержки](docs/HARDWARE.md#15x-pro).
+
+Для других моделей см. [проверку своей модели](#проверка-своей-модели).
 
 ## Как это работает
 
 Управление идёт через [tuxedo-drivers](https://gitlab.com/tuxedocomputers/development/packages/tuxedo-drivers)
-(TUXEDO продаёт ноутбуки на тех же платформах) с тремя патчами: пропустить MECHREVO через
-проверку производителя, включить для платы WUJIE 15X то, что драйвер включает для
-TUXEDO InfinityBook Pro Gen9 AMD, и добавить лимит заряда в процентах. Пакет ставит из него только нужные модули и собирает их
-через DKMS под каждое новое ядро.
+с патчами Open Revo. Набор функций зависит от платы и прошивки.
+Пакет устанавливает шесть модулей, которые DKMS собирает под каждое новое ядро.
 
 Подробности — регистры EC, ioctl, замеры — в [docs/HARDWARE.md](docs/HARDWARE.md).
 
@@ -65,7 +77,7 @@ TUXEDO InfinityBook Pro Gen9 AMD, и добавить лимит заряда в
 > Если стоят `tuxedo-drivers`, `tuxedo-drivers-dkms` или `mechrevo-drivers-dkms`, удалите их:
 > они ставят модули с теми же именами.
 
-**Fedora 44+** (`openrevo-<версия>-1.fc44.x86_64.rpm`):
+**Fedora** (`openrevo-<версия>-1.x86_64.rpm`, драйвер проверяется в CI на Fedora 44 и 45):
 
 ```sh
 sudo dnf install ./openrevo-*.rpm      # подтянет dkms и kernel-devel
@@ -91,6 +103,33 @@ tar xf openrevo-portable.tar.xz && cd openrevo-portable
 
 После установки пакета: окно — «Open Revo» в меню приложений, CLI — `openrevo status`,
 лог демона — `journalctl -u openrevod`.
+
+### DKMS
+
+Если нет `/dev/tuxedo_io` или демон не создаёт сокет, проверьте сборку под загруженное ядро.
+
+```sh
+uname -r
+dkms status
+grep '^CONFIG_CC_VERSION_TEXT=' "/lib/modules/$(uname -r)/build/.config"
+```
+
+Если каталога `build` нет, нужны заголовки именно этого ядра. Для Ubuntu Mainline
+установите соответствующие пакеты headers из той же сборки. Сборщик выбирает
+версионный GCC из конфигурации ядра, не меняя системный компилятор.
+Например, для KDE Neon с ядром `7.1.2-070102-generic` потребовался `gcc-15`.
+Только если запрошен именно он и пакет доступен в ваших репозиториях, выполните
+
+```sh
+sudo apt install gcc-15
+sudo dpkg --configure -a
+```
+
+Если пакета нет, используйте ядро с доступными заголовками и компилятором.
+Для повторной сборки уже настроенного пакета 0.4.0 выполните
+`sudo /opt/openrevo/libexec/dkms-setup.sh install 4.25.0.3`.
+При ошибке установщик выводит путь к журналу DKMS. В переносной сборке
+после установки компилятора повторите `./build-driver.sh`.
 
 ### Secure Boot
 
@@ -180,9 +219,8 @@ cargo build -p openrevo-cli && sudo ./target/debug/openrevo probe   # тольк
 ```
 
 Откройте issue с выводом `probe` и `cat /sys/class/dmi/id/{sys_vendor,product_name,board_name,bios_version}`.
-Если `probe` пишет «режимов в драйвере: 0», плату нужно добавить в
-`third_party/tuxedo-drivers/patches/0002-wujie15x-board.patch` — рядом с платой TUXEDO
-на той же платформе (её можно узнать по имени вида `GXxHRXx` в `uniwill_keyboard.h`).
+Если драйвер сообщает 0 режимов, приложите версию EC и результаты проверки.
+Не переносите настройки вентиляторов и заряда другой платы без проверки её регистров.
 
 ## Устройство
 

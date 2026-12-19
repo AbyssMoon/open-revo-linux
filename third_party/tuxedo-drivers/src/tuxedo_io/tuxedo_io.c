@@ -48,6 +48,11 @@ MODULE_ALIAS("wmi:" UNIWILL_WMI_MGMT_GUID_BC);
 #define NB01_FAN_SPEED_MAX 0xff
 #define FAN_ON_MIN_SPEED_PERCENT 25
 
+/* Advertise modes only. Keep keyboard initialization and EC quirks unchanged. */
+static bool experimental_x5sp4nag;
+module_param(experimental_x5sp4nag, bool, 0444);
+MODULE_PARM_DESC(experimental_x5sp4nag, "Advertise experimental performance modes on MECHREVO X5SP4NAG");
+
 // Initialized in module init, global for ioctl interface
 static u32 id_check_clevo;
 static u32 id_check_uniwill;
@@ -58,7 +63,7 @@ static int uw_get_tdp_min(u8 tdp_index);
 static int uw_get_tdp_max(u8 tdp_index);
 static int uw_get_tdp(u8 tdp_index);
 static int uw_set_tdp(u8 tdp_index, int tdp_value);
-static u32 uw_set_performance_profile_v1(enum uw_perf_profiles_v1 profile);
+static int uw_set_performance_profile_v1(enum uw_perf_profiles_v1 profile);
 
 /**
  * strstr version of dmi_match
@@ -493,11 +498,11 @@ static int uw_set_tdp(u8 tdp_index, int tdp_value)
  * Set profile 1-3 to 0xa0, 0x00 or 0x10 depending on
  * device support.
  */
-static u32 uw_set_performance_profile_v1(enum uw_perf_profiles_v1 profile)
+static int uw_set_performance_profile_v1(enum uw_perf_profiles_v1 profile)
 {
 	u8 current_value = 0x00, next_value;
 	u8 clear_bits = 0xa0 | 0x10;
-	u32 result;
+	int result;
 	result = uniwill_read_ec_ram(0x0751, &current_value);
 	if (result >= 0) {
 		next_value = current_value & ~clear_bits;
@@ -675,9 +680,12 @@ static long uniwill_ioctl_interface(struct file *file, unsigned int cmd, unsigne
 			copy_result = copy_to_user((void *) arg, &result, sizeof(result));
 			break;
 		case R_UW_MODE:
-			uniwill_read_ec_ram(0x0751, &byte_data);
+			status = uniwill_read_ec_ram(0x0751, &byte_data);
+			if (status < 0)
+				return status;
 			result = byte_data;
-			copy_result = copy_to_user((void *) arg, &result, sizeof(result));
+			if (copy_to_user((void *) arg, &result, sizeof(result)))
+				return -EFAULT;
 			break;
 		case R_UW_MODE_ENABLE:
 			uniwill_read_ec_ram(0x0741, &byte_data);
@@ -748,6 +756,11 @@ static long uniwill_ioctl_interface(struct file *file, unsigned int cmd, unsigne
 				result = 2;
 			else if (uw_feats->uniwill_profile_v1_three_profs || uw_feats->uniwill_profile_v1_three_profs_leds_only)
 				result = 3;
+			else if (experimental_x5sp4nag &&
+				 dmi_match(DMI_SYS_VENDOR, "MECHREVO") &&
+				 dmi_match(DMI_BOARD_NAME, "WUJIE Series-X5SP4NAG") &&
+				 dmi_match(DMI_BIOS_VERSION, "N.1.20MRO17"))
+				result = 3;
 			copy_result = copy_to_user((void *) arg, &result, sizeof(result));
 			break;
 		case R_UW_CHARGE_LIMIT:
@@ -816,9 +829,9 @@ static long uniwill_ioctl_interface(struct file *file, unsigned int cmd, unsigne
 			uw_set_tdp(2, argument);
 			break;
 		case W_UW_PERF_PROF:
-			copy_result = copy_from_user(&argument, (int32_t *) arg, sizeof(argument));
-			uw_set_performance_profile_v1(argument);
-			break;
+			if (copy_from_user(&argument, (int32_t *) arg, sizeof(argument)))
+				return -EFAULT;
+			return uw_set_performance_profile_v1(argument);
 		case W_UW_CHARGE_LIMIT:
 			if (!uw_has_mechrevo_charge_limit())
 				return -EOPNOTSUPP;
@@ -862,7 +875,7 @@ static long uniwill_ioctl_interface(struct file *file, unsigned int cmd, unsigne
 
 static long fop_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
-	u32 status;
+	long status;
 	// u32 result = 0;
 	u32 copy_result;
 
