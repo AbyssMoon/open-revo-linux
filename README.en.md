@@ -46,7 +46,7 @@ suspend or a full shutdown remains unverified.
 
 ### WUJIE 15X PRO
 
-Driver 4.25.0.7 enables all three modes on MECHREVO laptops with the exact
+Open Revo 0.4.3 ships driver 4.25.0.7, which enables all three modes on MECHREVO laptops with the exact
 board name `WUJIE Series-X5SP4NAG`, regardless of BIOS and EC versions.
 Driver 4.25.0.5 in the official 0.4.2 release requires BIOS `N.1.20MRO17`.
 

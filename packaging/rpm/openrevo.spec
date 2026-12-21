@@ -89,6 +89,9 @@ fi
 %dir %{_sharedstatedir}/openrevo
 
 %changelog
+* Mon Dec 21 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.4.3-1
+- Три режима WUJIE 15X PRO с любыми BIOS и EC, замеры мощности от сети и батареи
+
 * Mon Dec 21 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.4.2-1
 - Режимы производительности KUANGSHI X6xx57TW, защита профиля при недоступном лимите
 
