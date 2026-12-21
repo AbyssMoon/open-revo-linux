@@ -89,6 +89,9 @@ fi
 %dir %{_sharedstatedir}/openrevo
 
 %changelog
+* Mon Dec 21 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.4.1-1
+- Три режима 15X PRO по умолчанию для BIOS N.1.20MRO17
+
 * Sat Dec 19 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.4.0-1
 - Экспериментальные режимы 15X PRO, диагностика DKMS и выбор GCC
 

@@ -48,11 +48,6 @@ MODULE_ALIAS("wmi:" UNIWILL_WMI_MGMT_GUID_BC);
 #define NB01_FAN_SPEED_MAX 0xff
 #define FAN_ON_MIN_SPEED_PERCENT 25
 
-/* Advertise modes only. Keep keyboard initialization and EC quirks unchanged. */
-static bool experimental_x5sp4nag;
-module_param(experimental_x5sp4nag, bool, 0444);
-MODULE_PARM_DESC(experimental_x5sp4nag, "Advertise experimental performance modes on MECHREVO X5SP4NAG");
-
 // Initialized in module init, global for ioctl interface
 static u32 id_check_clevo;
 static u32 id_check_uniwill;
@@ -756,8 +751,8 @@ static long uniwill_ioctl_interface(struct file *file, unsigned int cmd, unsigne
 				result = 2;
 			else if (uw_feats->uniwill_profile_v1_three_profs || uw_feats->uniwill_profile_v1_three_profs_leds_only)
 				result = 3;
-			else if (experimental_x5sp4nag &&
-				 dmi_match(DMI_SYS_VENDOR, "MECHREVO") &&
+			/* 15X PRO: expose modes without enabling 15X EC quirks. */
+			else if (dmi_match(DMI_SYS_VENDOR, "MECHREVO") &&
 				 dmi_match(DMI_BOARD_NAME, "WUJIE Series-X5SP4NAG") &&
 				 dmi_match(DMI_BIOS_VERSION, "N.1.20MRO17"))
 				result = 3;
