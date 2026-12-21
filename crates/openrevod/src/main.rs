@@ -101,7 +101,7 @@ impl Daemon {
                 }
             }
         }
-        if let Some(p) = self.saved.charge_limit {
+        if let Some(p) = self.saved.charge_limit.filter(|_| self.has_limit) {
             let ok = self.backend.charge_limit().is_ok_and(|l| {
                 l.percent == p && (l.active || p >= protocol::CHARGE_LIMIT_MAX)
             });
@@ -156,6 +156,12 @@ impl Daemon {
     /// профили прошивки урезают ёмкость, которую батарея считает полной, и
     /// вместе с лимитом батарея недозаряжалась бы вдвойне.
     fn set_charge_limit(&mut self, percent: u8) -> backend::Result<()> {
+        // Проверяем до смены профиля: даже «limit off» не должен сбрасывать stationary.
+        if !self.has_limit {
+            return Err(backend::Error::Unsupported(
+                "лимит в процентах недоступен на этой модели. Для выбора профиля используйте openrevo charge".into(),
+            ));
+        }
         if self.backend.charge_profile().ok() != Some(ChargeProfile::HighCapacity) {
             backend::apply_charge_profile(self.backend.as_mut(), ChargeProfile::HighCapacity)?;
         }
@@ -191,19 +197,11 @@ impl Daemon {
         let mut errors = Vec::new();
         let perf_mode_raw = ok(&mut errors, self.backend.perf_mode_raw(), "режим");
         let fw_profile = ok(&mut errors, self.backend.charge_profile(), "профиль заряда");
-        let charge_limit = match self.backend.charge_limit() {
-            Ok(l) => Some(l),
-            // Нет патча 0003 или модель не та — просто не показываем.
-            Err(backend::Error::Unsupported(_)) => None,
-            Err(e) => {
-                errors.push(format!("лимит заряда: {e}"));
-                None
-            }
-        };
-        let charge_profile = if self.has_limit {
-            charge_limit.and_then(|l| ChargeProfile::from_limit(l.effective_percent()))
+        let (charge_profile, charge_limit) = if self.has_limit {
+            let limit = ok(&mut errors, self.backend.charge_limit(), "лимит заряда");
+            (limit.and_then(|l| ChargeProfile::from_limit(l.effective_percent())), limit)
         } else {
-            fw_profile
+            (fw_profile, None)
         };
         let fan_max = self.backend.fan_max().ok();
         // Есть не на всех моделях — ошибку не показываем.
@@ -463,7 +461,7 @@ fn main() {
     log(&format!("бэкенд: {}", daemon.backend.describe()));
     if !mock && !daemon.sysinfo.is_mechrevo() {
         log(&format!(
-            "внимание: производитель «{}» — это не MECHREVO, проверено только на WUJIE 15X",
+            "внимание: производитель «{}» — модель вне списка поддерживаемых ноутбуков MECHREVO",
             daemon.sysinfo.vendor
         ));
     }
@@ -501,5 +499,62 @@ fn main() {
     for stream in listener.incoming().flatten() {
         let d = daemon.clone();
         thread::spawn(move || serve(stream, d));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn daemon(has_limit: bool) -> Daemon {
+        Daemon {
+            backend: Box::new(Mock::default()),
+            profiles_available: 3,
+            has_limit,
+            fan_max: false,
+            saved: Saved::default(),
+            state_path: PathBuf::from("/dev/null"),
+            sysinfo: SysInfo::default(),
+            cpu_power_w: None,
+            last_mode: None,
+            last_kbd: None,
+        }
+    }
+
+    #[test]
+    fn firmware_profiles_survive_unsupported_limit_and_reapply() {
+        let mut d = daemon(false);
+        for profile in ChargeProfile::ALL {
+            let Response::Ok { status } = d.handle(Request::SetChargeProfile { profile }) else {
+                panic!("cannot select {profile:?}");
+            };
+            assert_eq!(status.charge_profile, Some(profile));
+            assert!(status.charge_limit.is_none());
+            assert!(d.saved.charge_limit.is_none());
+            for percent in [70, 100] {
+                assert!(matches!(d.handle(Request::SetChargeLimit { percent }), Response::Error { .. }));
+                assert_eq!(d.backend.charge_profile().unwrap(), profile);
+                assert_eq!(d.saved.charge_profile, Some(profile));
+            }
+        }
+        // Состояние, перенесённое с платы с процентным лимитом.
+        d.saved.charge_limit = Some(60);
+        d.backend.set_charge_profile(ChargeProfile::HighCapacity).unwrap();
+        d.reapply("test");
+        assert_eq!(d.backend.charge_profile().unwrap(), ChargeProfile::Stationary);
+        assert_eq!(d.backend.charge_limit().unwrap().percent, 100);
+    }
+
+    #[test]
+    fn supported_limits_still_use_high_capacity() {
+        let mut d = daemon(true);
+        for profile in ChargeProfile::ALL {
+            let Response::Ok { status } = d.handle(Request::SetChargeProfile { profile }) else {
+                panic!("cannot select {profile:?}");
+            };
+            assert_eq!(status.charge_profile, Some(profile));
+            assert_eq!(status.charge_limit.unwrap().percent, profile.limit_percent());
+            assert_eq!(d.backend.charge_profile().unwrap(), ChargeProfile::HighCapacity);
+        }
     }
 }

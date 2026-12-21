@@ -14,8 +14,8 @@ const USAGE: &str = "\
   status                                  текущее состояние
   perf office|balanced|turbo              режим производительности
   charge high_capacity|balanced|stationary
-                                          профиль заряда: до 100, 80 или 60%
-  limit 40..100|off                       свой лимит заряда, % (off = 100, без лимита)
+                                          профиль заряда (100/80/60% только на WUJIE15-GX5HRXG)
+  limit 40..100|off                       лимит заряда в % на WUJIE15-GX5HRXG (off = 100)
   fanmax on|off|toggle                    вентиляторы на максимум
   fnlock on|off|toggle                    Fn Lock
   kbd off|on|toggle|0..N                  подсветка клавиатуры (N — макс. яркость)

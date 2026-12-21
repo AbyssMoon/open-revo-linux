@@ -89,6 +89,9 @@ fi
 %dir %{_sharedstatedir}/openrevo
 
 %changelog
+* Mon Dec 21 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.4.2-1
+- Режимы производительности KUANGSHI X6xx57TW, защита профиля при недоступном лимите
+
 * Mon Dec 21 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.4.1-1
 - Три режима 15X PRO по умолчанию для BIOS N.1.20MRO17
 

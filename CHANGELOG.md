@@ -1,5 +1,12 @@
 # Изменения
 
+## 0.4.2
+
+- [MECHREVO KUANGSHI Series](https://github.com/AbyssMoon/open-revo-linux/blob/v0.4.2/README.md#kuangshi) (X6xx57TW, BIOS N.1.15MRO07) — «Офис», «Баланс» и «Турбо» доступны по умолчанию. После обновления перезагрузитесь для загрузки драйвера 4.25.0.5.
+- На KUANGSHI для зарядки доступны штатные профили `high_capacity`, `balanced` и `stationary`. Порог определяет прошивка.
+- Исправлено переключение на «Полный заряд» при попытке задать неподдерживаемый процентный лимит. Теперь `openrevo limit` на таких платах возвращает ошибку и сохраняет выбранный профиль.
+- [English README](https://github.com/AbyssMoon/open-revo-linux/blob/v0.4.2/README.en.md) with installation instructions, model support and CLI examples.
+
 ## 0.4.1
 
 - [MECHREVO WUJIE 15X PRO](https://github.com/AbyssMoon/open-revo-linux/blob/v0.4.1/README.md#15x-pro) (X5SP4NAG, BIOS N.1.20MRO17) поддерживается по умолчанию. Доступны «Офис», «Баланс» и «Турбо».

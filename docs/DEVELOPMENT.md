@@ -100,7 +100,7 @@ QT_QPA_PLATFORM=offscreen ./target/debug/openrevo-gui --page 1 --screenshot out.
 ```json
 {"cmd": "status"}
 {"cmd": "set_perf_mode", "mode": "turbo"}                 // office|balanced|turbo
-{"cmd": "set_charge_profile", "profile": "stationary"}   // high_capacity|balanced|stationary = лимит 100|80|60%
+{"cmd": "set_charge_profile", "profile": "stationary"}   // high_capacity|balanced|stationary
 {"cmd": "set_charge_limit", "percent": 70}                // свой лимит 40–100
 {"cmd": "set_fan_max", "enabled": true}
 {"cmd": "set_kbd_brightness", "brightness": 2}           // 0 — выключить
@@ -125,6 +125,9 @@ QT_QPA_PLATFORM=offscreen ./target/debug/openrevo-gui --page 1 --screenshot out.
 {"result": "error", "message": "режим «turbo» не включился: EC сообщает 0x00"}
 ```
 
+- При `charge_limit: null` на KUANGSHI `set_charge_profile` выбирает штатный профиль
+  через sysfs. `set_charge_limit` возвращает ошибку, сохраняя текущий профиль.
+  На WUJIE 15X (GX5HRXG) профилям соответствуют лимиты 100%, 80% и 60%.
 - `perf_mode_raw` — сырой `0x0751` (неизвестные значения не теряются).
 - `errors` — ошибки чтения отдельных функций; статус при этом всё равно отдаётся.
 - Новые поля `Status` помечайте `#[serde(default)]`, чтобы старые клиенты и демоны

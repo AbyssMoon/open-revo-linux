@@ -756,6 +756,11 @@ static long uniwill_ioctl_interface(struct file *file, unsigned int cmd, unsigne
 				 dmi_match(DMI_BOARD_NAME, "WUJIE Series-X5SP4NAG") &&
 				 dmi_match(DMI_BIOS_VERSION, "N.1.20MRO17"))
 				result = 3;
+			/* KUANGSHI: keep the firmware fan curve and charging profiles. */
+			else if (dmi_match(DMI_SYS_VENDOR, "MECHREVO") &&
+				 dmi_match(DMI_BOARD_NAME, "KUANGSHI-JIGUANG Series-X6xx57TW") &&
+				 dmi_match(DMI_BIOS_VERSION, "N.1.15MRO07"))
+				result = 3;
 			copy_result = copy_to_user((void *) arg, &result, sizeof(result));
 			break;
 		case R_UW_CHARGE_LIMIT:

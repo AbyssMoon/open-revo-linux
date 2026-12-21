@@ -291,7 +291,7 @@ ApplicationWindow {
                         if (ctl.errorText)
                             s = (s ? s + "\n" : "") + ctl.errorText;
                         if (!ctl.isMechrevo && !ctl.backend.startsWith("mock"))
-                            s = (s ? s + "\n" : "") + "Это не ноутбук MECHREVO — проверено только на WUJIE 15X.";
+                            s = (s ? s + "\n" : "") + "Модель вне списка поддерживаемых ноутбуков MECHREVO.";
                         return s;
                     }
                 }
@@ -828,10 +828,10 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             opacity: 0.7
-                            visible: !win.hasChargeLimit
-                            text: "Профиль хранит контроллер ноутбука (EC). В щадящих профилях прошивка уменьшает "
-                                + "ёмкость, которую батарея считает полной: индикатор всё равно доходит до 100%, "
-                                + "а реальный запас меньше — смотрите Вт·ч выше."
+                            visible: ctl.connected && !win.hasChargeLimit && ctl.chargeProfile !== ""
+                            text: "Уровень заряда для каждого профиля определяет прошивка ноутбука. "
+                                + "В щадящих профилях индикатор может показывать 100% при меньшем запасе энергии. "
+                                + "Задать точный процент на этой модели нельзя."
                         }
                         Item { Layout.fillHeight: true }
                     }
