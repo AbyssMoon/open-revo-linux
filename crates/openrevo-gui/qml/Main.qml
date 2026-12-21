@@ -421,7 +421,8 @@ ApplicationWindow {
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 400
                                     ToolTip.text: win.modeHint[mode] + (limits
-                                        ? "\nCPU от сети: " + limits[0] + " Вт, первые ~50 с — до " + limits[1] + " Вт"
+                                        ? (ctl.acOnline === 0 ? "\nCPU от батареи: " : "\nCPU от сети: ")
+                                          + limits[0] + " Вт, кратковременно до " + limits[1] + " Вт"
                                         : "")
                                     // Не даём кнопке переключиться до ответа демона.
                                     onClicked: {
@@ -585,8 +586,10 @@ ApplicationWindow {
                             opacity: 0.6
                             font.pixelSize: 12
                             visible: Object.keys(win.modeLimits).length > 0
-                            text: "Лимиты — замеры на WUJIE 15X от сети при полной загрузке всех ядер. "
-                                + "От батареи и от блока питания слабее 100 Вт прошивка может ограничивать сильнее."
+                            text: ctl.acOnline === 0
+                                ? "Мощность измерена при полной загрузке всех ядер от батареи."
+                                : "Мощность измерена при полной загрузке всех ядер с питанием от USB-C PD 100 Вт. "
+                                  + "С менее мощным блоком питания прошивка может ограничивать мощность сильнее."
                         }
                         Label {
                             Layout.fillWidth: true

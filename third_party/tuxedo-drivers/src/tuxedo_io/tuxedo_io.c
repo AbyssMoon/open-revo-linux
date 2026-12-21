@@ -754,7 +754,8 @@ static long uniwill_ioctl_interface(struct file *file, unsigned int cmd, unsigne
 			/* 15X PRO: expose modes without enabling 15X EC quirks. */
 			else if (dmi_match(DMI_SYS_VENDOR, "MECHREVO") &&
 				 dmi_match(DMI_BOARD_NAME, "WUJIE Series-X5SP4NAG") &&
-				 dmi_match(DMI_BIOS_VERSION, "N.1.20MRO17"))
+				 (dmi_match(DMI_BIOS_VERSION, "N.1.20MRO17") ||
+				  dmi_match(DMI_BIOS_VERSION, "N.1.10MRO07")))
 				result = 3;
 			/* KUANGSHI: keep the firmware fan curve and charging profiles. */
 			else if (dmi_match(DMI_SYS_VENDOR, "MECHREVO") &&

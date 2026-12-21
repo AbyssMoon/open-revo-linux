@@ -79,6 +79,9 @@ fn print_status(s: &Status) {
         if let Some((pl1, pl2)) = i.mode_limits(m) {
             println!("                 от сети CPU до {pl1} Вт, кратковременно {pl2} Вт");
         }
+        if let Some((pl1, pl2)) = i.battery_mode_limits(m) {
+            println!("                 от батареи CPU до {pl1} Вт, кратковременно {pl2} Вт");
+        }
     }
     let charge = match (s.charge_profile, s.charge_limit) {
         (Some(p), _) => p.name(),

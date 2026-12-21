@@ -1,5 +1,9 @@
 # Изменения
 
+## В разработке
+
+- MECHREVO WUJIE 15X PRO (X5SP4NAG, BIOS N.1.10MRO07). Драйвер 4.25.0.6 открывает три режима. Для EC 1.3 приложение и CLI показывают измеренную мощность от сети и от батареи. [Результаты проверки](docs/HARDWARE.md#15x-pro).
+
 ## 0.4.2
 
 - [MECHREVO KUANGSHI Series](https://github.com/AbyssMoon/open-revo-linux/blob/v0.4.2/README.md#kuangshi) (X6xx57TW, BIOS N.1.15MRO07) — «Офис», «Баланс» и «Турбо» доступны по умолчанию. После обновления перезагрузитесь для загрузки драйвера 4.25.0.5.

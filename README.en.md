@@ -29,6 +29,7 @@ cat /sys/class/dmi/id/{sys_vendor,product_name,board_name,bios_version,ec_firmwa
 |---|---|---|---|
 | [WUJIE 15X](#wujie-15x) (无界15X, Ryzen 7 8845HS) | `WUJIE15-GX5HRXG` | `N.1.14MRO50` | Three modes, charge limits, keyboard, fans and power settings |
 | [WUJIE 15X PRO](#wujie-15x-pro) (Ryzen AI 9 365) | `WUJIE Series-X5SP4NAG` | `N.1.20MRO17` | Three modes, RGB and monitoring |
+| [WUJIE 15X PRO](#wujie-15x-pro) (Ryzen AI 9 H 365) | `WUJIE Series-X5SP4NAG` | `N.1.10MRO07` | Three modes under load, RGB, Fn Lock and firmware charging profiles |
 | [KUANGSHI Series](#kuangshi) (Core i9-14900HX, RTX 5070 Ti Laptop) | `KUANGSHI-JIGUANG Series-X6xx57TW` | `N.1.15MRO07` | Three modes and firmware charging profiles |
 
 ### WUJIE 15X
@@ -45,10 +46,19 @@ suspend or a full shutdown remains unverified.
 
 ### WUJIE 15X PRO
 
-All three modes are available by default since 0.4.1 on the BIOS listed above.
+On **N.1.20MRO17**, all three modes are available by default since 0.4.1.
 The owner verified RGB, monitoring and Balanced → Office → Balanced while idle
 on AC power with EC 1.20. Turbo, CPU power and cooling under load, operation on
-battery and resume from suspend still need testing. Percentage limits are unavailable.
+battery and resume from suspend still need testing on this firmware.
+
+**N.1.10MRO07** requires driver **4.25.0.6** or later. Driver 4.25.0.5 in
+release 0.4.2 reports zero modes on this BIOS. With EC 1.3 and 100 W USB-C PD,
+the CPU sustained 25, 45 and 65 W in Office, Balanced and Turbo. On battery
+it sustained 25, 35 and 54 W respectively. The GUI selects the measurements
+for the current power source. The CLI shows both. We also tested fan control,
+keyboard backlight settings, Fn Lock, firmware charging profile selection
+and resume from suspend. Percentage limits are unavailable on both PRO variants.
+See the [hardware notes](docs/HARDWARE.md#15x-pro) for measurements.
 
 If you enabled the 0.4.0 experiment, remove the line
 `options tuxedo_io experimental_x5sp4nag=1` you added under `/etc/modprobe.d/`.
@@ -166,8 +176,9 @@ For example, if it asks for GCC 15 and your repositories provide it, run
 `sudo apt install gcc-15` followed by `sudo dpkg --configure -a`.
 Otherwise use a kernel with available headers and compiler packages.
 
-For an already configured 0.4.2 installation, retry the build with
-`sudo /opt/openrevo/libexec/dkms-setup.sh install 4.25.0.5`.
+Retry the build with the installed driver version from the directory name
+`/usr/src/openrevo-drivers-*`. For driver 4.25.0.6, run
+`sudo /opt/openrevo/libexec/dkms-setup.sh install 4.25.0.6`.
 Check the DKMS log path printed on failure. For the portable build, rerun
 `./build-driver.sh`.
 

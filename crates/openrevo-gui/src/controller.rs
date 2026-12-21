@@ -380,9 +380,13 @@ impl qobject::Controller {
         }
         self.as_mut().set_device_info(QString::from(info.as_str()));
         self.as_mut().set_is_mechrevo(i.is_mechrevo());
+        let on_battery = *self.ac_online() == 0;
         let limits: serde_json::Map<String, serde_json::Value> = PerfMode::ALL
             .into_iter()
-            .filter_map(|m| i.mode_limits(m).map(|(a, b)| (m.name().to_string(), serde_json::json!([a, b]))))
+            .filter_map(|m| {
+                let watts = if on_battery { i.battery_mode_limits(m) } else { i.mode_limits(m) }?;
+                Some((m.name().to_string(), serde_json::json!(watts)))
+            })
             .collect();
         let limits = serde_json::Value::Object(limits).to_string();
         self.as_mut().set_mode_limits(QString::from(limits.as_str()));
