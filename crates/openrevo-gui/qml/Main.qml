@@ -414,7 +414,7 @@ ApplicationWindow {
                                     imageSize: 64
                                     image: "img/mode_" + mode + ".svg"
                                     caption: win.modeTitle[mode]
-                                    subtitle: limits ? "до " + limits[0] + " Вт" : ""
+                                    subtitle: limits ? "≈ " + limits[0] + " Вт" : ""
                                     accent: win.modeColor[mode]
                                     checked: ctl.perfMode === mode
                                     enabled: win.canSwitchModes
@@ -586,10 +586,10 @@ ApplicationWindow {
                             opacity: 0.6
                             font.pixelSize: 12
                             visible: Object.keys(win.modeLimits).length > 0
-                            text: ctl.acOnline === 0
-                                ? "Мощность измерена при полной загрузке всех ядер от батареи."
-                                : "Мощность измерена при полной загрузке всех ядер с питанием от USB-C PD 100 Вт. "
-                                  + "С менее мощным блоком питания прошивка может ограничивать мощность сильнее."
+                            text: (ctl.acOnline === 0
+                                ? "Замеры для этой платы при полной нагрузке от батареи. "
+                                : "Замеры для этой платы при полной нагрузке от USB-C PD 100 Вт. ")
+                                + "Мощность зависит от прошивки и источника питания."
                         }
                         Label {
                             Layout.fillWidth: true

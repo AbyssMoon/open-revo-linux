@@ -55,17 +55,13 @@ impl SysInfo {
         self.board == BOARD_WUJIE15X
     }
 
-    // У той же платы с BIOS N.1.20MRO17 проверено только переключение без нагрузки.
-    fn has_pro_measurements(&self) -> bool {
-        self.vendor == "MECHREVO"
-            && self.board == "WUJIE Series-X5SP4NAG"
-            && self.bios_version == "N.1.10MRO07"
-            && self.ec_version == "1.3"
+    pub fn is_wujie15x_pro(&self) -> bool {
+        self.vendor == "MECHREVO" && self.board == "WUJIE Series-X5SP4NAG"
     }
 
     /// Замеры stress-ng от USB-C PD 100 Вт (docs/HARDWARE.md).
     pub fn mode_limits(&self, mode: PerfMode) -> Option<ModeLimits> {
-        if !self.is_wujie15x() && !self.has_pro_measurements() {
+        if !self.is_wujie15x() && !self.is_wujie15x_pro() {
             return None;
         }
         Some(match mode {
@@ -77,7 +73,7 @@ impl SysInfo {
 
     /// От батареи прошивка может менять мощность при тех же битах режима.
     pub fn battery_mode_limits(&self, mode: PerfMode) -> Option<ModeLimits> {
-        if !self.has_pro_measurements() {
+        if !self.is_wujie15x_pro() {
             return None;
         }
         Some(match mode {
@@ -92,35 +88,48 @@ impl SysInfo {
 mod tests {
     use super::*;
 
+    fn board(name: &str) -> SysInfo {
+        SysInfo { vendor: "MECHREVO".into(), board: name.into(), ..SysInfo::default() }
+    }
+
     #[test]
-    fn power_measurements_match_tested_firmware() {
-        let pro = SysInfo {
-            vendor: "MECHREVO".into(),
-            board: "WUJIE Series-X5SP4NAG".into(),
-            bios_version: "N.1.10MRO07".into(),
-            ec_version: "1.3".into(),
-            ..SysInfo::default()
-        };
-        let base = SysInfo { board: BOARD_WUJIE15X.into(), ..SysInfo::default() };
-        for info in [&pro, &base] {
-            assert_eq!(info.mode_limits(PerfMode::Office), Some((25, 30)));
-            assert_eq!(info.mode_limits(PerfMode::Balanced), Some((45, 50)));
-            assert_eq!(info.mode_limits(PerfMode::Turbo), Some((65, 70)));
+    fn wujie_modes_do_not_depend_on_firmware_versions() {
+        for (bios, ec) in [
+            ("N.1.10MRO07", "1.3"),
+            ("N.1.20MRO17", "1.20"),
+            ("N.1.14MRO50", "2.12"),
+            ("unknown", "9.99"),
+            ("", ""),
+        ] {
+            for name in [BOARD_WUJIE15X, "WUJIE Series-X5SP4NAG"] {
+                let info = SysInfo {
+                    bios_version: bios.into(),
+                    ec_version: ec.into(),
+                    ..board(name)
+                };
+                assert_eq!(info.mode_limits(PerfMode::Office), Some((25, 30)));
+                assert_eq!(info.mode_limits(PerfMode::Balanced), Some((45, 50)));
+                assert_eq!(info.mode_limits(PerfMode::Turbo), Some((65, 70)));
+                if name == BOARD_WUJIE15X {
+                    for mode in PerfMode::ALL {
+                        assert_eq!(info.battery_mode_limits(mode), None);
+                    }
+                } else {
+                    assert_eq!(info.battery_mode_limits(PerfMode::Office), Some((25, 30)));
+                    assert_eq!(info.battery_mode_limits(PerfMode::Balanced), Some((35, 40)));
+                    assert_eq!(info.battery_mode_limits(PerfMode::Turbo), Some((54, 60)));
+                }
+            }
         }
+    }
 
-        assert_eq!(pro.battery_mode_limits(PerfMode::Office), Some((25, 30)));
-        assert_eq!(pro.battery_mode_limits(PerfMode::Balanced), Some((35, 40)));
-        assert_eq!(pro.battery_mode_limits(PerfMode::Turbo), Some((54, 60)));
-        for mode in PerfMode::ALL {
-            assert_eq!(base.battery_mode_limits(mode), None);
-        }
-
+    #[test]
+    fn unrelated_boards_have_no_wujie_measurements() {
         for other in [
-            SysInfo { bios_version: "N.1.20MRO17".into(), ..pro.clone() },
-            SysInfo { ec_version: "1.20".into(), ..pro.clone() },
-            SysInfo { ec_version: String::new(), ..pro.clone() },
-            SysInfo { board: "WUJIE Series-X5SP4NAGX".into(), ..pro.clone() },
-            SysInfo { vendor: "OTHER".into(), ..pro },
+            board("WUJIE15-GX5HRXGX"),
+            board("WUJIE Series-X5SP4NAGX"),
+            board("KUANGSHI-JIGUANG Series-X6xx57TW"),
+            SysInfo { vendor: "OTHER".into(), ..board("WUJIE Series-X5SP4NAG") },
         ] {
             for mode in PerfMode::ALL {
                 assert_eq!(other.mode_limits(mode), None);

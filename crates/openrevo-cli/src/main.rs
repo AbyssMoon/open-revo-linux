@@ -77,10 +77,10 @@ fn print_status(s: &Status) {
     println!("Режим:           {}", mode_line(s.perf_mode_raw));
     if let Some(m) = s.perf_mode() {
         if let Some((pl1, pl2)) = i.mode_limits(m) {
-            println!("                 от сети CPU до {pl1} Вт, кратковременно {pl2} Вт");
+            println!("                 замеры от сети: {pl1} Вт, кратковременно {pl2} Вт");
         }
         if let Some((pl1, pl2)) = i.battery_mode_limits(m) {
-            println!("                 от батареи CPU до {pl1} Вт, кратковременно {pl2} Вт");
+            println!("                 замеры от батареи: {pl1} Вт, кратковременно {pl2} Вт");
         }
     }
     let charge = match (s.charge_profile, s.charge_limit) {

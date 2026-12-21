@@ -25,16 +25,16 @@ name can have different firmware.
 cat /sys/class/dmi/id/{sys_vendor,product_name,board_name,bios_version,ec_firmware_release}
 ```
 
-| MECHREVO model | Board | BIOS | Support |
+| MECHREVO model | Board | Supported BIOS / EC | Support |
 |---|---|---|---|
-| [WUJIE 15X](#wujie-15x) (无界15X, Ryzen 7 8845HS) | `WUJIE15-GX5HRXG` | `N.1.14MRO50` | Three modes, charge limits, keyboard, fans and power settings |
-| [WUJIE 15X PRO](#wujie-15x-pro) (Ryzen AI 9 365) | `WUJIE Series-X5SP4NAG` | `N.1.20MRO17` | Three modes, RGB and monitoring |
-| [WUJIE 15X PRO](#wujie-15x-pro) (Ryzen AI 9 H 365) | `WUJIE Series-X5SP4NAG` | `N.1.10MRO07` | Three modes under load, RGB, Fn Lock and firmware charging profiles |
+| [WUJIE 15X](#wujie-15x) (无界15X, Ryzen 7 8845HS) | `WUJIE15-GX5HRXG` | Any | Three modes, charge limits, keyboard, fans and power settings |
+| [WUJIE 15X PRO](#wujie-15x-pro) (Ryzen AI 9 365 / 9 H 365) | `WUJIE Series-X5SP4NAG` | Any with driver 4.25.0.7 or later | Three modes, RGB, monitoring and firmware charging profiles |
 | [KUANGSHI Series](#kuangshi) (Core i9-14900HX, RTX 5070 Ti Laptop) | `KUANGSHI-JIGUANG Series-X6xx57TW` | `N.1.15MRO07` | Three modes and firmware charging profiles |
 
 ### WUJIE 15X
 
-On AC power (100 W USB-C PD), the CPU sustained 25 W in Office, 45 W in Balanced
+The driver matches the board regardless of BIOS and EC versions. We tested
+BIOS `N.1.14MRO50` with EC 2.12. On AC power (100 W USB-C PD), the CPU sustained 25 W in Office, 45 W in Balanced
 and 65 W in Turbo. For roughly the first 50 seconds it reached 30, 50 and 70 W
 respectively. These measurements apply only to this board. Battery operation
 has not been tested.
@@ -46,19 +46,22 @@ suspend or a full shutdown remains unverified.
 
 ### WUJIE 15X PRO
 
-On **N.1.20MRO17**, all three modes are available by default since 0.4.1.
-The owner verified RGB, monitoring and Balanced → Office → Balanced while idle
-on AC power with EC 1.20. Turbo, CPU power and cooling under load, operation on
-battery and resume from suspend still need testing on this firmware.
+Driver 4.25.0.7 enables all three modes on MECHREVO laptops with the exact
+board name `WUJIE Series-X5SP4NAG`, regardless of BIOS and EC versions.
+Driver 4.25.0.5 in the official 0.4.2 release requires BIOS `N.1.20MRO17`.
 
-**N.1.10MRO07** requires driver **4.25.0.6** or later. Driver 4.25.0.5 in
-release 0.4.2 reports zero modes on this BIOS. With EC 1.3 and 100 W USB-C PD,
-the CPU sustained 25, 45 and 65 W in Office, Balanced and Turbo. On battery
-it sustained 25, 35 and 54 W respectively. The GUI selects the measurements
-for the current power source. The CLI shows both. We also tested fan control,
-keyboard backlight settings, Fn Lock, firmware charging profile selection
-and resume from suspend. Percentage limits are unavailable on both PRO variants.
-See the [hardware notes](docs/HARDWARE.md#15x-pro) for measurements.
+- **N.1.10MRO07, EC 1.3.** On 100 W USB-C PD the CPU sustained 25, 45 and
+  65 W in Office, Balanced and Turbo. On battery it sustained 25, 35 and 54 W.
+  We also tested fan control, keyboard backlight settings, Fn Lock, firmware
+  charging profile selection and settings restoration after suspend and reboot.
+  On Fedora 45, we verified RPM installation, the DKMS build, automatic daemon
+  startup and the tray icon at KDE login.
+- **N.1.20MRO17, EC 1.20.** The owner verified RGB, monitoring and switching
+  from Balanced to Office and back while idle on AC power.
+
+The GUI and CLI show measurements for this board. Power may vary with firmware.
+Percentage limits are unavailable on the PRO. Charging profiles depend on
+firmware support. See the [hardware notes](docs/HARDWARE.md#15x-pro).
 
 If you enabled the 0.4.0 experiment, remove the line
 `options tuxedo_io experimental_x5sp4nag=1` you added under `/etc/modprobe.d/`.
@@ -177,8 +180,8 @@ For example, if it asks for GCC 15 and your repositories provide it, run
 Otherwise use a kernel with available headers and compiler packages.
 
 Retry the build with the installed driver version from the directory name
-`/usr/src/openrevo-drivers-*`. For driver 4.25.0.6, run
-`sudo /opt/openrevo/libexec/dkms-setup.sh install 4.25.0.6`.
+`/usr/src/openrevo-drivers-*`. For driver 4.25.0.7, run
+`sudo /opt/openrevo/libexec/dkms-setup.sh install 4.25.0.7`.
 Check the DKMS log path printed on failure. For the portable build, rerun
 `./build-driver.sh`.
 
