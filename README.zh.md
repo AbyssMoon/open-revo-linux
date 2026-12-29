@@ -184,7 +184,7 @@ QMAKE=/usr/bin/qmake6 cargo test --workspace --locked
 ./scripts/build-driver.sh       # 需要当前内核的头文件
 ```
 
-开发时，如果本地没有 Qt，`env.sh` 也可以使用系统 Qt 6。Fedora 上可安装 `qt6-qtbase-devel qt6-qtdeclarative-devel`，Ubuntu 和 Debian 上可安装 `qt6-base-dev qt6-declarative-dev`。打包则需要随附的 Qt 工具链。
+开发时，如果本地没有 Qt，`env.sh` 也可以使用系统 Qt 6。Fedora 上可安装 `qt6-qtbase-devel qt6-qtdeclarative-devel qt6-linguist`，Ubuntu 和 Debian 上可安装 `qt6-base-dev qt6-declarative-dev qt6-l10n-tools`。打包则需要随附的 Qt 工具链。
 
 ```sh
 ./scripts/make-portable.sh      # 生成 dist/openrevo-portable.tar.xz

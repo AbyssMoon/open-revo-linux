@@ -4,6 +4,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::os::fd::AsRawFd;
 
+use crate::diagnostic::Diagnostic;
 use crate::ec_window::EcWindow;
 use crate::protocol::{ChargeLimit, ChargeProfile, ChargeVoltage, KbdBacklight, PerfMode, CHARGE_LIMIT_MAX, CHARGE_LIMIT_MIN, FAN_MAX_BIT};
 
@@ -13,17 +14,25 @@ const PLATFORM: &str = "/sys/devices/platform/tuxedo_keyboard";
 #[derive(Debug, Clone)]
 pub enum Error {
     /// Нет драйвера, нет файла, ioctl не прошёл.
-    Io(String),
+    Io(Diagnostic),
     /// Драйвер есть, но эту функцию для модели не включил.
-    Unsupported(String),
+    Unsupported(Diagnostic),
     /// Прошивка приняла запись, но значение не поменялось.
-    NotApplied(String),
+    NotApplied(Diagnostic),
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Io(e) | Error::Unsupported(e) | Error::NotApplied(e) => f.write_str(e),
+            Error::Io(e) | Error::Unsupported(e) | Error::NotApplied(e) => e.fmt(f),
+        }
+    }
+}
+
+impl Error {
+    pub fn into_diagnostic(self) -> Diagnostic {
+        match self {
+            Self::Io(d) | Self::Unsupported(d) | Self::NotApplied(d) => d,
         }
     }
 }
@@ -109,15 +118,21 @@ pub struct TuxedoIo {
 impl TuxedoIo {
     pub fn open() -> Result<Self> {
         let dev = OpenOptions::new().read(true).write(true).open(TUXEDO_IO).map_err(|e| {
-            Error::Io(format!(
-                "нет {TUXEDO_IO} ({e}): модуль tuxedo_io не загружен или драйвер не собран под это ядро"
+            Error::Io(Diagnostic::new(
+                "err.driver_missing",
+                format!("нет {TUXEDO_IO} ({e}): модуль tuxedo_io не загружен или драйвер не собран под это ядро"),
+                vec![e.to_string()],
             ))
         })?;
         // Адреса окна EC известны только для прошивки MECHREVO.
         let ec = if crate::sysinfo::SysInfo::read().is_mechrevo() { EcWindow::open().ok() } else { None };
         let mut b = TuxedoIo { dev, profiles: 0, ec };
         if b.read(R_HWCHECK_UW)? != 1 {
-            return Err(Error::Io("tuxedo_io не нашёл интерфейс Uniwill: это не ноутбук на платформе Uniwill".into()));
+            return Err(Error::Io(Diagnostic::new(
+                "err.not_uniwill",
+                "tuxedo_io не нашёл интерфейс Uniwill: это не ноутбук на платформе Uniwill",
+                vec![],
+            )));
         }
         b.profiles = b.read(R_UW_PROFS_AVAILABLE)?;
         Ok(b)
@@ -129,7 +144,9 @@ impl TuxedoIo {
     }
 
     fn ec_window(&self) -> Result<&EcWindow> {
-        self.ec.as_ref().ok_or_else(|| Error::Unsupported("окно памяти EC недоступно".into()))
+        self.ec
+            .as_ref()
+            .ok_or_else(|| Error::Unsupported(Diagnostic::new("err.no_ec_mem", "окно памяти EC недоступно", vec![])))
     }
 
     fn read(&mut self, req: u64) -> Result<i32> {
@@ -156,21 +173,23 @@ fn ioctl_error(req: u64) -> Error {
     let e = std::io::Error::last_os_error();
     match e.raw_os_error() {
         // Драйвер без патча 0003 (ENOTTY) или плата не в его списке (EOPNOTSUPP).
-        Some(libc::ENOTTY) | Some(libc::EOPNOTSUPP) => {
-            Error::Unsupported(format!("ioctl {req:#x}: драйвер не поддерживает это для этой модели ({e})"))
-        }
-        _ => Error::Io(format!("ioctl {req:#x}: {e}")),
+        Some(libc::ENOTTY) | Some(libc::EOPNOTSUPP) => Error::Unsupported(Diagnostic::new(
+            "err.ioctl_unsupported",
+            format!("ioctl {req:#x}: драйвер не поддерживает это для этой модели ({e})"),
+            vec![format!("{req:#x}"), e.to_string()],
+        )),
+        _ => Error::Io(Diagnostic::plain(format!("ioctl {req:#x}: {e}"))),
     }
 }
 
 fn sysfs_read(path: &str) -> Result<String> {
     fs::read_to_string(path)
         .map(|s| s.trim().to_string())
-        .map_err(|e| Error::Io(format!("{path}: {e}")))
+        .map_err(|e| Error::Io(Diagnostic::plain(format!("{path}: {e}"))))
 }
 
 fn sysfs_write(path: &str, value: &str) -> Result<()> {
-    fs::write(path, value).map_err(|e| Error::Io(format!("{path}: {e}")))
+    fs::write(path, value).map_err(|e| Error::Io(Diagnostic::plain(format!("{path}: {e}"))))
 }
 
 fn charging_profile_path() -> String {
@@ -179,7 +198,9 @@ fn charging_profile_path() -> String {
 
 /// Подсветка клавиатуры: `rgb:kbd_backlight` или `white:kbd_backlight`.
 fn kbd_led_dir() -> Result<String> {
-    let none = || Error::Unsupported("нет подсветки клавиатуры в /sys/class/leds".into());
+    let none = || {
+        Error::Unsupported(Diagnostic::new("err.no_kbd_led", "нет подсветки клавиатуры в /sys/class/leds", vec![]))
+    };
     let mut dirs: Vec<String> = fs::read_dir("/sys/class/leds")
         .map_err(|_| none())?
         .flatten()
@@ -191,7 +212,9 @@ fn kbd_led_dir() -> Result<String> {
 }
 
 fn sysfs_bool(path: &str) -> Result<bool> {
-    let s = sysfs_read(path).map_err(|_| Error::Unsupported(format!("нет {path}")))?;
+    let s = sysfs_read(path).map_err(|_| {
+        Error::Unsupported(Diagnostic::new("err.no_path", format!("нет {path}"), vec![path.to_string()]))
+    })?;
     Ok(s == "1")
 }
 
@@ -211,17 +234,31 @@ impl Backend for TuxedoIo {
     fn set_perf_mode(&mut self, mode: PerfMode) -> Result<()> {
         // Без своей платы в списке драйвер молча игнорирует запись.
         if self.profiles < 3 {
-            return Err(Error::Unsupported(
-                "драйвер не включил режимы для этой платы (нужен патч с её именем, см. docs/HARDWARE.md)".into(),
-            ));
+            return Err(Error::Unsupported(Diagnostic::new(
+                "err.no_modes",
+                "драйвер не включил режимы для этой платы (нужен патч с её именем, см. docs/HARDWARE.md)",
+                vec![],
+            )));
         }
         self.write(W_UW_PERF_PROF, mode.ioctl_value())
     }
 
     fn charge_profile(&mut self) -> Result<ChargeProfile> {
         let path = charging_profile_path();
-        let s = sysfs_read(&path).map_err(|_| Error::Unsupported("драйвер не поддерживает профили заряда для этой модели".into()))?;
-        ChargeProfile::from_name(&s).ok_or_else(|| Error::Io(format!("неизвестный профиль заряда «{s}»")))
+        let s = sysfs_read(&path).map_err(|_| {
+            Error::Unsupported(Diagnostic::new(
+                "err.no_charge_profiles",
+                "драйвер не поддерживает профили заряда для этой модели",
+                vec![],
+            ))
+        })?;
+        ChargeProfile::from_name(&s).ok_or_else(|| {
+            Error::Io(Diagnostic::new(
+                "err.unknown_charge_profile",
+                format!("неизвестный профиль заряда «{s}»"),
+                vec![s],
+            ))
+        })
     }
 
     fn set_charge_profile(&mut self, profile: ChargeProfile) -> Result<()> {
@@ -273,7 +310,7 @@ impl Backend for TuxedoIo {
         let dir = kbd_led_dir()?;
         let num = |f: &str| -> Result<u8> {
             let s = sysfs_read(&format!("{dir}/{f}"))?;
-            s.parse().map_err(|_| Error::Io(format!("{dir}/{f}: «{s}»")))
+            s.parse().map_err(|_| Error::Io(Diagnostic::plain(format!("{dir}/{f}: «{s}»"))))
         };
         // multi_intensity есть только у RGB: «R G B».
         let color = sysfs_read(&format!("{dir}/multi_intensity")).ok().and_then(|s| {
@@ -290,7 +327,7 @@ impl Backend for TuxedoIo {
     fn set_kbd_color(&mut self, [r, g, b]: [u8; 3]) -> Result<()> {
         let path = format!("{}/multi_intensity", kbd_led_dir()?);
         if fs::metadata(&path).is_err() {
-            return Err(Error::Unsupported("подсветка одноцветная".into()));
+            return Err(Error::Unsupported(Diagnostic::new("err.single_color", "подсветка одноцветная", vec![])));
         }
         // led-class-multicolor сразу применяет цвет с текущей яркостью.
         sysfs_write(&path, &format!("{r} {g} {b}"))
@@ -313,13 +350,15 @@ impl Backend for TuxedoIo {
     }
 
     fn battery_cycles(&mut self) -> Result<u16> {
-        self.ec_window()?.battery_cycles().ok_or_else(|| Error::Io("EC не отдал число циклов".into()))
+        self.ec_window()?
+            .battery_cycles()
+            .ok_or_else(|| Error::Io(Diagnostic::new("err.no_battery_cycles", "EC не отдал число циклов", vec![])))
     }
 
     fn charge_voltage(&mut self) -> Result<ChargeVoltage> {
-        self.ec_window()?
-            .charge_voltage()
-            .ok_or_else(|| Error::Io("EC отдал неправдоподобное напряжение заряда".into()))
+        self.ec_window()?.charge_voltage().ok_or_else(|| {
+            Error::Io(Diagnostic::new("err.bad_voltage", "EC отдал неправдоподобное напряжение заряда", vec![]))
+        })
     }
 
     fn set_fan_max(&mut self, enabled: bool) -> Result<()> {
@@ -417,7 +456,7 @@ impl Backend for Mock {
 
     fn set_charge_limit(&mut self, percent: u8) -> Result<()> {
         if !(1..=100).contains(&percent) {
-            return Err(Error::Io("ioctl: Invalid argument".into()));
+            return Err(Error::Io(Diagnostic::plain("ioctl: Invalid argument")));
         }
         self.limit.percent = percent;
         Ok(())
@@ -443,7 +482,7 @@ impl Backend for Mock {
 
     fn set_kbd_brightness(&mut self, brightness: u8) -> Result<()> {
         if brightness > self.kbd.max_brightness {
-            return Err(Error::Io("brightness: Invalid argument".into()));
+            return Err(Error::Io(Diagnostic::plain("brightness: Invalid argument")));
         }
         self.kbd.brightness = brightness;
         Ok(())
@@ -487,9 +526,10 @@ pub fn apply_perf_mode(b: &mut dyn Backend, mode: PerfMode) -> Result<()> {
     b.set_perf_mode(mode)?;
     let raw = b.perf_mode_raw()?;
     if PerfMode::from_raw(raw) != Some(mode) {
-        return Err(Error::NotApplied(format!(
-            "режим «{}» не включился: EC сообщает 0x{raw:02x}",
-            mode.name()
+        return Err(Error::NotApplied(Diagnostic::new(
+            "err.mode_not_applied",
+            format!("режим «{}» не включился: EC сообщает 0x{raw:02x}", mode.name()),
+            vec![mode.name().into(), format!("{raw:02x}")],
         )));
     }
     Ok(())
@@ -499,10 +539,10 @@ pub fn apply_charge_profile(b: &mut dyn Backend, profile: ChargeProfile) -> Resu
     b.set_charge_profile(profile)?;
     let now = b.charge_profile()?;
     if now != profile {
-        return Err(Error::NotApplied(format!(
-            "профиль заряда «{}» не включился: стоит «{}»",
-            profile.name(),
-            now.name()
+        return Err(Error::NotApplied(Diagnostic::new(
+            "err.profile_not_applied",
+            format!("профиль заряда «{}» не включился: стоит «{}»", profile.name(), now.name()),
+            vec![profile.name().into(), now.name().into()],
         )));
     }
     Ok(())
@@ -512,8 +552,10 @@ pub fn apply_charge_profile(b: &mut dyn Backend, profile: ChargeProfile) -> Resu
 /// 100 — без лимита: обход не нужен.
 pub fn apply_charge_limit(b: &mut dyn Backend, percent: u8) -> Result<()> {
     if !(CHARGE_LIMIT_MIN..=CHARGE_LIMIT_MAX).contains(&percent) {
-        return Err(Error::Io(format!(
-            "лимит заряда {percent}%: допустимо от {CHARGE_LIMIT_MIN} до {CHARGE_LIMIT_MAX}"
+        return Err(Error::Io(Diagnostic::new(
+            "err.limit_range",
+            format!("лимит заряда {percent}%: допустимо от {CHARGE_LIMIT_MIN} до {CHARGE_LIMIT_MAX}"),
+            vec![percent.to_string(), CHARGE_LIMIT_MIN.to_string(), CHARGE_LIMIT_MAX.to_string()],
         )));
     }
     b.set_charge_limit(percent)?;
@@ -522,14 +564,17 @@ pub fn apply_charge_limit(b: &mut dyn Backend, percent: u8) -> Result<()> {
     }
     let now = b.charge_limit()?;
     if now.percent != percent {
-        return Err(Error::NotApplied(format!(
-            "лимит заряда {percent}% не записался: EC сообщает {}%",
-            now.percent
+        return Err(Error::NotApplied(Diagnostic::new(
+            "err.limit_not_written",
+            format!("лимит заряда {percent}% не записался: EC сообщает {}%", now.percent),
+            vec![percent.to_string(), now.percent.to_string()],
         )));
     }
     if percent < CHARGE_LIMIT_MAX && !now.active {
-        return Err(Error::NotApplied(format!(
-            "лимит заряда {percent}% записан, но EC его не включил (0x0742 бит 2 = 0)"
+        return Err(Error::NotApplied(Diagnostic::new(
+            "err.limit_not_enabled",
+            format!("лимит заряда {percent}% записан, но EC его не включил (0x0742 бит 2 = 0)"),
+            vec![percent.to_string()],
         )));
     }
     Ok(())
@@ -538,9 +583,10 @@ pub fn apply_charge_limit(b: &mut dyn Backend, percent: u8) -> Result<()> {
 pub fn apply_fan_max(b: &mut dyn Backend, enabled: bool) -> Result<()> {
     b.set_fan_max(enabled)?;
     if b.fan_max()? != enabled {
-        return Err(Error::NotApplied(format!(
-            "вентиляторы на максимум: EC не {}",
-            if enabled { "включил" } else { "выключил" }
+        return Err(Error::NotApplied(Diagnostic::new(
+            if enabled { "err.fan_not_enabled" } else { "err.fan_not_disabled" },
+            format!("вентиляторы на максимум: EC не {}", if enabled { "включил" } else { "выключил" }),
+            vec![],
         )));
     }
     Ok(())

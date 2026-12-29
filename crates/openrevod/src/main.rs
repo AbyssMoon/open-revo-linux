@@ -17,6 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openrevo_core::backend::{self, fan_percent, Backend, Mock, TuxedoIo};
+use openrevo_core::diagnostic::Diagnostic;
 use openrevo_core::ipc::{Request, Response, Status, DEFAULT_SOCKET};
 use openrevo_core::power::EnergyCounter;
 use openrevo_core::protocol::{self, ChargeProfile, PerfMode};
@@ -158,9 +159,11 @@ impl Daemon {
     fn set_charge_limit(&mut self, percent: u8) -> backend::Result<()> {
         // Проверяем до смены профиля: даже «limit off» не должен сбрасывать stationary.
         if !self.has_limit {
-            return Err(backend::Error::Unsupported(
-                "лимит в процентах недоступен на этой модели. Для выбора профиля используйте openrevo charge".into(),
-            ));
+            return Err(backend::Error::Unsupported(Diagnostic::new(
+                "err.limit_unsupported",
+                "лимит в процентах недоступен на этой модели. Для выбора профиля используйте openrevo charge",
+                vec![],
+            )));
         }
         if self.backend.charge_profile().ok() != Some(ChargeProfile::HighCapacity) {
             backend::apply_charge_profile(self.backend.as_mut(), ChargeProfile::HighCapacity)?;
@@ -191,14 +194,21 @@ impl Daemon {
     }
 
     fn status(&mut self) -> Status {
-        fn ok<T>(errors: &mut Vec<String>, r: backend::Result<T>, what: &str) -> Option<T> {
-            r.map_err(|e| errors.push(format!("{what}: {e}"))).ok()
+        fn ok<T>(errors: &mut Vec<Diagnostic>, r: backend::Result<T>, context: &str, what: &str) -> Option<T> {
+            r.map_err(|e| {
+                let mut d = e.into_diagnostic();
+                d.message = format!("{what}: {d}");
+                d.context = Some(context.into());
+                errors.push(d);
+            })
+            .ok()
         }
         let mut errors = Vec::new();
-        let perf_mode_raw = ok(&mut errors, self.backend.perf_mode_raw(), "режим");
-        let fw_profile = ok(&mut errors, self.backend.charge_profile(), "профиль заряда");
+        let perf_mode_raw = ok(&mut errors, self.backend.perf_mode_raw(), "err.prefix.perf", "режим");
+        let fw_profile =
+            ok(&mut errors, self.backend.charge_profile(), "err.prefix.charge_profile", "профиль заряда");
         let (charge_profile, charge_limit) = if self.has_limit {
-            let limit = ok(&mut errors, self.backend.charge_limit(), "лимит заряда");
+            let limit = ok(&mut errors, self.backend.charge_limit(), "err.prefix.charge_limit", "лимит заряда");
             (limit.and_then(|l| ChargeProfile::from_limit(l.effective_percent())), limit)
         } else {
             (fw_profile, None)
@@ -216,9 +226,13 @@ impl Daemon {
         let fan2_pct = self.backend.fan_raw(1).ok().map(fan_percent);
         let ec_cpu_temp = self.backend.ec_cpu_temp().ok().filter(|&t| t > 0);
         if self.profiles_available < 3 {
-            errors.push(format!(
-                "драйвер не включил режимы для платы «{}» — переключение режимов недоступно",
-                self.sysinfo.board
+            errors.push(Diagnostic::new(
+                "err.no_modes_board",
+                format!(
+                    "драйвер не включил режимы для платы «{}» — переключение режимов недоступно",
+                    self.sysinfo.board
+                ),
+                vec![self.sysinfo.board.clone()],
             ));
         }
         Status {
@@ -303,7 +317,7 @@ impl Daemon {
             Ok(()) => Response::Ok { status: self.status() },
             Err(e) => {
                 log(&format!("ошибка: {e}"));
-                Response::Error { message: e.to_string() }
+                Response::Error { diagnostic: e.into_diagnostic() }
             }
         }
     }
@@ -404,7 +418,9 @@ fn serve(stream: UnixStream, daemon: Arc<Mutex<Daemon>>) {
         let Ok(line) = line else { break };
         let resp = match serde_json::from_str::<Request>(&line) {
             Ok(req) => daemon.lock().unwrap().handle(req),
-            Err(e) => Response::Error { message: format!("неверный запрос: {e}") },
+            Err(e) => Response::Error {
+                diagnostic: Diagnostic::new("err.bad_request", format!("неверный запрос: {e}"), vec![e.to_string()]),
+            },
         };
         let mut out = serde_json::to_string(&resp).expect("serialize");
         out.push('\n');
@@ -519,6 +535,25 @@ mod tests {
             last_mode: None,
             last_kbd: None,
         }
+    }
+
+    #[test]
+    fn diagnostic_codes_survive_ipc() {
+        let mut d = daemon(true);
+        let reply = d.handle(Request::SetChargeLimit { percent: 5 });
+        let json = serde_json::to_string(&reply).unwrap();
+        let Response::Error { diagnostic } = serde_json::from_str(&json).unwrap() else {
+            panic!("ожидалась ошибка лимита");
+        };
+        assert_eq!(diagnostic.code, "err.limit_range");
+        assert_eq!(diagnostic.args, ["5", "40", "100"]);
+        assert!(diagnostic.message.contains("5%"));
+
+        d.profiles_available = 0;
+        d.sysinfo.board = "Test Board".into();
+        let status = d.status();
+        assert_eq!(status.errors[0].code, "err.no_modes_board");
+        assert_eq!(status.errors[0].args, ["Test Board"]);
     }
 
     #[test]

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::diagnostic::Diagnostic;
 use crate::protocol::{ChargeLimit, ChargeProfile, ChargeVoltage, KbdBacklight, PerfMode};
 use crate::sysinfo::SysInfo;
 
@@ -85,7 +86,7 @@ pub struct Status {
     /// Потребление пакета CPU за последние ~2 с, ватты.
     #[serde(default)]
     pub cpu_power_w: Option<f64>,
-    pub errors: Vec<String>,
+    pub errors: Vec<Diagnostic>,
     pub sysinfo: SysInfo,
 }
 
@@ -99,21 +100,21 @@ impl Status {
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum Response {
     Ok { status: Status },
-    Error { message: String },
+    Error { diagnostic: Diagnostic },
 }
 
 #[derive(Debug, Clone)]
 pub enum IpcError {
     /// Демон недоступен.
-    Connect(String),
+    Connect(Diagnostic),
     /// Демон ответил ошибкой (связь есть).
-    Daemon(String),
+    Daemon(Diagnostic),
 }
 
 impl std::fmt::Display for IpcError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            IpcError::Connect(e) | IpcError::Daemon(e) => f.write_str(e),
+            IpcError::Connect(e) | IpcError::Daemon(e) => e.fmt(f),
         }
     }
 }
@@ -121,24 +122,35 @@ impl std::fmt::Display for IpcError {
 pub fn request(req: &Request) -> Result<Status, IpcError> {
     match send(req)? {
         Response::Ok { status } => Ok(status),
-        Response::Error { message } => Err(IpcError::Daemon(message)),
+        Response::Error { diagnostic } => Err(IpcError::Daemon(diagnostic)),
     }
 }
 
 fn send(req: &Request) -> Result<Response, IpcError> {
     let path = socket_path();
-    let conn = |e: std::io::Error| IpcError::Connect(format!("нет связи с демоном openrevod ({path}): {e}"));
+    let conn = |e: std::io::Error| {
+        IpcError::Connect(Diagnostic::new(
+            "err.connection",
+            format!("нет связи с демоном openrevod ({path}): {e}"),
+            vec![path.clone(), e.to_string()],
+        ))
+    };
     let stream = UnixStream::connect(&path).map_err(conn)?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
     let mut writer = stream.try_clone().map_err(conn)?;
-    let mut line = serde_json::to_string(req).map_err(|e| IpcError::Daemon(e.to_string()))?;
+    let mut line = serde_json::to_string(req).map_err(|e| IpcError::Daemon(Diagnostic::plain(e.to_string())))?;
     line.push('\n');
     writer.write_all(line.as_bytes()).map_err(conn)?;
 
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply).map_err(conn)?;
-    serde_json::from_str::<Response>(&reply)
-        .map_err(|e| IpcError::Connect(format!("непонятный ответ демона: {e}: {reply}")))
+    serde_json::from_str::<Response>(&reply).map_err(|e| {
+        IpcError::Connect(Diagnostic::new(
+            "err.bad_reply",
+            format!("непонятный ответ демона: {e}: {reply}"),
+            vec![e.to_string(), reply.clone()],
+        ))
+    })
 }
 
 #[cfg(test)]

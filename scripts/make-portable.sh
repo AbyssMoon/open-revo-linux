@@ -11,6 +11,7 @@ ARCHIVE=1
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=../env.sh
 source "$ROOT/env.sh"
+python3 "$ROOT/scripts/check-translations.py"
 
 OUT="$ROOT/dist/openrevo-portable"
 if [ -n "$QT_DIR" ]; then
@@ -27,10 +28,6 @@ else
     echo "внимание: Qt из системы ($QT_LIB) — сборка только для этого дистрибутива" >&2
 fi
 
-# qmlcachegen собирает AOT-код под текущие .qml. Если C++-кэш остался от
-# предыдущей версии интерфейса, ресурс и AOT расходятся и окно падает.
-# Для упаковки всегда собираем GUI начисто.
-cargo clean -p openrevo-gui --release --manifest-path "$ROOT/Cargo.toml" >/dev/null
 cargo build --release --workspace --manifest-path "$ROOT/Cargo.toml"
 
 rm -rf "$OUT"
@@ -75,6 +72,19 @@ while [ ${#queue[@]} -gt 0 ]; do
         queue+=("$QT_LIB/$name")
     done < <(LD_LIBRARY_PATH="$QT_LIB" ldd "$f" 2>/dev/null | awk -v q="$QT_LIB/" 'index($3, q) == 1 { print $3 }')
 done
+
+# Проверяем готовый комплект до публикации. При несовместимом кэше
+# qmlcachegen процесс может упасть ещё до первого кадра.
+(
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    export XDG_CONFIG_HOME="$tmp" OPENREVO_SOCKET="$tmp/no-daemon.sock"
+    export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+    export QT_PLUGIN_PATH="$OUT/plugins" QML_IMPORT_PATH="$OUT/qml"
+    export LD_LIBRARY_PATH="$OUT/lib"
+    timeout 15 "$OUT/bin/openrevo-gui" --page 3 --screenshot "$tmp/system.png"
+    test -s "$tmp/system.png" || { echo "Не удалось отрисовать окно Open Revo" >&2; exit 1; }
+)
 
 # Исходники драйвера — собрать под ядро ноутбука (./build-driver.sh).
 mkdir -p "$OUT/driver"

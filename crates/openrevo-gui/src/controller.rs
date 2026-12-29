@@ -1,12 +1,15 @@
 //! QObject `Controller`, через который QML общается с демоном openrevod.
 
 use std::fs;
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::pin::Pin;
 
 use cxx_qt::Threading;
 use cxx_qt_lib::QString;
 use openrevo_core::acpi_events;
+use openrevo_core::diagnostic::Diagnostic;
 use openrevo_core::ipc::{self, IpcError, Request, Status};
 use openrevo_core::protocol::{parse_kbd_color, ChargeProfile, PerfMode};
 
@@ -77,6 +80,7 @@ pub mod qobject {
         #[qproperty(i32, ac_online)]
         /// Язык интерфейса: `ru`, `en` или `zh`.
         #[qproperty(QString, language)]
+        #[qproperty(bool, settings_failed)]
         #[qproperty(QString, sys_vendor)]
         #[qproperty(QString, sys_product)]
         #[qproperty(QString, sys_board)]
@@ -172,6 +176,7 @@ pub struct ControllerRust {
     battery_status: QString,
     ac_online: i32,
     language: QString,
+    settings_failed: bool,
     sys_vendor: QString,
     sys_product: QString,
     sys_board: QString,
@@ -220,6 +225,7 @@ impl Default for ControllerRust {
             battery_status: QString::default(),
             ac_online: -1,
             language: QString::from(load_language()),
+            settings_failed: false,
             sys_vendor: QString::default(),
             sys_product: QString::default(),
             sys_board: QString::default(),
@@ -251,33 +257,48 @@ fn settings_path() -> Option<PathBuf> {
     Some(base.join("openrevo").join("gui.json"))
 }
 
-fn read_settings() -> Option<serde_json::Value> {
-    let text = fs::read_to_string(settings_path()?).ok()?;
-    serde_json::from_str(&text).ok()
+fn read_settings(path: &std::path::Path) -> io::Result<serde_json::Value> {
+    match fs::read(path) {
+        Ok(data) => serde_json::from_slice(&data).map_err(io::Error::other),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(serde_json::json!({})),
+        Err(e) => Err(e),
+    }
 }
 
 fn load_language() -> &'static str {
-    normalize_language(
-        read_settings()
-            .as_ref()
-            .and_then(|v| v.get("language"))
-            .and_then(|v| v.as_str()),
-    )
+    let settings = settings_path().and_then(|path| read_settings(&path).ok());
+    normalize_language(settings.as_ref().and_then(|v| v.get("language")?.as_str()))
 }
 
-/// Сохраняет язык, не затирая остальные поля файла настроек.
-fn save_language(language: &str) {
-    let Some(path) = settings_path() else { return };
-    let mut settings = read_settings().unwrap_or_else(|| serde_json::json!({}));
-    let Some(obj) = settings.as_object_mut() else { return };
+// Повреждённый файл оставляем для восстановления. При нехватке места
+// или сбое записи старые настройки должны остаться целыми.
+fn save_language(path: &std::path::Path, language: &str) -> io::Result<()> {
+    let mut settings = read_settings(path)?;
+    let obj = settings
+        .as_object_mut()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "gui.json: ожидался объект"))?;
     obj.insert("language".into(), serde_json::json!(language));
-    let Some(parent) = path.parent() else { return };
-    if fs::create_dir_all(parent).is_err() {
-        return;
+    let parent = path.parent().ok_or_else(|| io::Error::other("нет каталога настроек"))?;
+    fs::create_dir_all(parent)?;
+    let tmp = parent.join(format!(".gui-{}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+    let result = (|| {
+        serde_json::to_writer_pretty(&mut file, &settings)?;
+        file.write_all(b"\n")?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
     }
-    if let Ok(text) = serde_json::to_string_pretty(&settings) {
-        let _ = fs::write(path, text + "\n");
+    result
+}
+
+fn diagnostics_json(items: &[Diagnostic]) -> QString {
+    if items.is_empty() {
+        return QString::default();
     }
+    QString::from(serde_json::to_string(items).unwrap().as_str())
 }
 
 #[derive(Default)]
@@ -380,7 +401,7 @@ impl qobject::Controller {
     fn apply_action(mut self: Pin<&mut Self>, result: Result<Status, IpcError>) {
         match result {
             Err(IpcError::Daemon(e)) => {
-                self.as_mut().set_action_error(QString::from(e.as_str()));
+                self.as_mut().set_action_error(diagnostics_json(&[e]));
                 let status = ipc::request(&Request::Status);
                 self.apply(status);
             }
@@ -395,15 +416,14 @@ impl qobject::Controller {
         self.as_mut().update_power();
         let s = match result {
             Ok(s) => s,
-            Err(e) => {
+            Err(IpcError::Connect(e) | IpcError::Daemon(e)) => {
                 self.as_mut().set_connected(false);
-                self.as_mut().set_error_text(QString::from(e.to_string().as_str()));
+                self.as_mut().set_error_text(diagnostics_json(&[e]));
                 return;
             }
         };
         self.as_mut().set_connected(true);
-        self.as_mut()
-            .set_error_text(QString::from(s.errors.join("\n").as_str()));
+        self.as_mut().set_error_text(diagnostics_json(&s.errors));
         self.as_mut().set_backend(QString::from(s.backend.as_str()));
 
         self.as_mut().set_perf_raw(s.perf_mode_raw.map_or(-1, i32::from));
@@ -523,7 +543,13 @@ impl qobject::Controller {
             _ => return,
         };
         self.as_mut().set_language(QString::from(code));
-        save_language(code);
+        let result = settings_path()
+            .ok_or_else(|| io::Error::other("не задан каталог настроек"))
+            .and_then(|path| save_language(&path, code));
+        self.as_mut().set_settings_failed(result.is_err());
+        if let Err(e) = result {
+            eprintln!("Не удалось сохранить язык интерфейса: {e}");
+        }
     }
 
     pub fn listen_instances(self: Pin<&mut Self>) {
@@ -552,7 +578,27 @@ impl qobject::Controller {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_language;
+    use super::{fs, normalize_language, read_settings, save_language};
+
+    #[test]
+    fn settings_preserve_other_keys_and_reject_corrupt_files() {
+        let dir = std::env::temp_dir().join(format!("openrevo-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("openrevo/gui.json");
+        save_language(&path, "en").unwrap();
+        assert_eq!(read_settings(&path).unwrap()["language"], "en");
+
+        fs::write(&path, r#"{"other":42}"#).unwrap();
+        save_language(&path, "zh").unwrap();
+        assert_eq!(read_settings(&path).unwrap(), serde_json::json!({"language":"zh","other":42}));
+
+        for invalid in ["[]", "{"] {
+            fs::write(&path, invalid).unwrap();
+            assert!(save_language(&path, "ru").is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn keeps_only_supported_languages() {

@@ -240,8 +240,8 @@ cargo test --workspace --locked
 ```
 
 For development, `env.sh` can also use system Qt 6 if local Qt is absent.
-Use `qt6-qtbase-devel qt6-qtdeclarative-devel` on Fedora or
-`qt6-base-dev qt6-declarative-dev` on Ubuntu and Debian. Packaging requires
+Use `qt6-qtbase-devel qt6-qtdeclarative-devel qt6-linguist` on Fedora or
+`qt6-base-dev qt6-declarative-dev qt6-l10n-tools` on Ubuntu and Debian. Packaging requires
 the bundled Qt toolchain.
 
 ```sh

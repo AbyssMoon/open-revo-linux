@@ -56,6 +56,19 @@ cargo test --workspace
 Иконки — SVG из `scripts/gen-icons.py`; после правки запустите его и пересоберите GUI
 (иконки встроены в ресурсы, список — в `build.rs`).
 
+## Переводы
+
+Для сборки нужен Qt 6 Linguist. Если `lrelease` лежит вне каталога Qt и PATH,
+задайте `LRELEASE=/путь/к/lrelease`. Cargo собирает каталоги из
+`crates/openrevo-gui/i18n/qml_{ru,en,zh}.ts` и встраивает их в GUI.
+Редактируйте переводы в Qt Linguist. Для новой строки добавьте одинаковый
+`message id` и русский `source` во все три файла. Оставляйте `name` контекста
+пустым для поиска по ID. Проверка — `python3 scripts/check-translations.py`.
+
+GUI, CLI и openrevod обновляются вместе. При добавлении ошибки задайте
+стабильный код `err.*` и аргументы в порядке `%1`, `%2` и т. д. в `Diagnostic`.
+Текст `message` выводится в CLI, журнале и при отсутствии перевода.
+
 ## Запуск без ноутбука MECHREVO
 
 ```sh

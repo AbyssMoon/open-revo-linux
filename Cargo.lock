@@ -358,6 +358,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "openrevo-core",
+ "qt-build-utils",
  "serde_json",
 ]
 

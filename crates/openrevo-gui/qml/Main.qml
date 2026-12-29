@@ -5,7 +5,6 @@ import QtQuick.Layouts
 import Qt.labs.platform as Platform
 
 import org.openrevo
-import "strings.js" as Strings
 
 ApplicationWindow {
     id: win
@@ -25,7 +24,12 @@ ApplicationWindow {
 
     // Язык интерфейса: ctl хранит выбор (ru, en, zh) в настройках пользователя.
     readonly property string lang: ctl.language || "ru"
-    readonly property var languages: Strings.languages
+    readonly property var languages: [
+        { code: "ru", name: "Русский" },
+        { code: "en", name: "English" },
+        { code: "zh", name: "中文" }
+    ]
+    onLangChanged: Qt.uiLanguage = win.lang
     readonly property int languageIndex: {
         for (let i = 0; i < win.languages.length; ++i) {
             if (win.languages[i].code === win.lang)
@@ -35,29 +39,36 @@ ApplicationWindow {
     }
 
     function tr(key) {
-        const entry = Strings.strings[key];
-        return entry ? (entry[win.lang] !== undefined ? entry[win.lang] : entry.ru) : key;
+        return qsTrId(key);
     }
 
-    // trf("key", value1, value2) подставляет значения вместо %1, %2.
-    function trf(key) {
-        let text = win.tr(key);
-        for (let i = 1; i < arguments.length; ++i)
-            text = text.split("%" + i).join(String(arguments[i]));
-        return text;
+    function formatText(text, args) {
+        return text.replace(/%([1-9][0-9]*)/g, (token, n) =>
+            n <= args.length ? String(args[n - 1]) : token);
     }
 
-    function localize(text) {
-        return Strings.localize(win.lang, text);
+    function trf(key, ...args) {
+        return formatText(win.tr(key), args);
     }
 
-    // Строка бэкенда приходит от демона по-русски («tuxedo_io (3 режима)»).
-    function backendText(text) {
-        if (!text)
+    function localize(json) {
+        if (!json)
             return "";
-        if (text === Strings.strings["backend.mock"].ru)
+        return JSON.parse(json).map(d => {
+            const text = d.code ? win.tr(d.code) : "";
+            const prefix = d.context ? win.tr(d.context) : "";
+            if (!text || text === d.code || (d.context && prefix === d.context))
+                return d.message;
+            return prefix + formatText(text, d.args);
+        }).join("\n");
+    }
+
+    function backendText(text) {
+        if (text.startsWith("mock"))
             return win.tr("backend.mock");
-        return text.replace(/\((\d+) режима\)/, (match, n) => "(" + win.trf("backend.modes", n) + ")");
+        if (text.startsWith("tuxedo_io"))
+            return "tuxedo_io (" + win.trf("backend.modes", ctl.profilesAvailable) + ")";
+        return text;
     }
 
     function modeTitle(mode) {
@@ -234,6 +245,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        Qt.uiLanguage = win.lang
         const page = win.argValue("--page");
         if (page !== "")
             nav.currentIndex = parseInt(page);
@@ -337,6 +349,7 @@ ApplicationWindow {
 
                 Label {
                     id: warning
+                    textFormat: Text.PlainText
                     width: parent.width
                     wrapMode: Text.Wrap
                     color: "#664d03"
@@ -1129,7 +1142,7 @@ ApplicationWindow {
                                 wrapMode: Text.Wrap
                                 opacity: 0.65
                                 font.pixelSize: 12
-                                text: win.tr("system.language_hint")
+                                text: win.tr(ctl.settingsFailed ? "settings.failed" : "system.language_hint")
                             }
 
                             Label {

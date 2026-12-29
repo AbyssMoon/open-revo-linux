@@ -229,8 +229,8 @@ cargo test --workspace
 в `.toolchain/`:
 
 ```sh
-sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel        # Fedora
-sudo apt install qt6-base-dev qt6-declarative-dev                 # Ubuntu / Debian
+sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel qt6-linguist        # Fedora
+sudo apt install qt6-base-dev qt6-declarative-dev qt6-l10n-tools                 # Ubuntu / Debian
 ```
 
 Пакеты и переносная сборка собираются только со своим Qt (это делает CI).
