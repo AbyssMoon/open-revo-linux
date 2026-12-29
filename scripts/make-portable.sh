@@ -27,6 +27,10 @@ else
     echo "внимание: Qt из системы ($QT_LIB) — сборка только для этого дистрибутива" >&2
 fi
 
+# qmlcachegen собирает AOT-код под текущие .qml. Если C++-кэш остался от
+# предыдущей версии интерфейса, ресурс и AOT расходятся и окно падает.
+# Для упаковки всегда собираем GUI начисто.
+cargo clean -p openrevo-gui --release --manifest-path "$ROOT/Cargo.toml" >/dev/null
 cargo build --release --workspace --manifest-path "$ROOT/Cargo.toml"
 
 rm -rf "$OUT"

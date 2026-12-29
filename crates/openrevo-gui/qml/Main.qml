@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Qt.labs.platform as Platform
 
 import org.openrevo
+import "strings.js" as Strings
 
 ApplicationWindow {
     id: win
@@ -20,6 +21,77 @@ ApplicationWindow {
     Controller {
         id: ctl
         onShowRequested: win.showWindow()
+    }
+
+    // Язык интерфейса: ctl хранит выбор (ru, en, zh) в настройках пользователя.
+    readonly property string lang: ctl.language || "ru"
+    readonly property var languages: Strings.languages
+    readonly property int languageIndex: {
+        for (let i = 0; i < win.languages.length; ++i) {
+            if (win.languages[i].code === win.lang)
+                return i;
+        }
+        return 0;
+    }
+
+    function tr(key) {
+        const entry = Strings.strings[key];
+        return entry ? (entry[win.lang] !== undefined ? entry[win.lang] : entry.ru) : key;
+    }
+
+    // trf("key", value1, value2) подставляет значения вместо %1, %2.
+    function trf(key) {
+        let text = win.tr(key);
+        for (let i = 1; i < arguments.length; ++i)
+            text = text.split("%" + i).join(String(arguments[i]));
+        return text;
+    }
+
+    function localize(text) {
+        return Strings.localize(win.lang, text);
+    }
+
+    // Строка бэкенда приходит от демона по-русски («tuxedo_io (3 режима)»).
+    function backendText(text) {
+        if (!text)
+            return "";
+        if (text === Strings.strings["backend.mock"].ru)
+            return win.tr("backend.mock");
+        return text.replace(/\((\d+) режима\)/, (match, n) => "(" + win.trf("backend.modes", n) + ")");
+    }
+
+    function modeTitle(mode) {
+        return mode ? win.tr("mode." + mode) : "?";
+    }
+
+    function modeHint(mode) {
+        return win.tr("mode.hint." + mode);
+    }
+
+    function chargeTitle(profile) {
+        return win.tr("charge." + profile);
+    }
+
+    function chargeHint(profile) {
+        return win.tr("charge.hint." + profile);
+    }
+
+    function deviceInfoText() {
+        if (!ctl.connected)
+            return "";
+        const colon = win.tr("system.colon");
+        let lines = [
+            win.tr("system.vendor") + colon + ctl.sysVendor,
+            win.tr("system.model") + colon + ctl.sysProduct,
+            win.tr("system.board") + colon + ctl.sysBoard,
+            win.tr("system.bios") + colon + ctl.sysBiosVersion + " (" + ctl.sysBiosDate + ")",
+            win.tr("system.ec") + colon + ctl.sysEcVersion
+        ];
+        if (ctl.sysSerial !== "")
+            lines.push(win.tr("system.serial") + colon + ctl.sysSerial);
+        if (ctl.connected)
+            lines.push(win.trf("system.backend", win.backendText(ctl.backend)));
+        return lines.join("\n");
     }
 
     // --- Трей ---
@@ -39,23 +111,23 @@ ApplicationWindow {
     }
 
     // Строки состояния — в подсказке и в меню трея.
-    readonly property string trayModeLine: ctl.connected ? "Режим: " + (win.modeTitle[ctl.perfMode] || "?")
-                                                         : "Нет связи с демоном"
+    readonly property string trayModeLine: ctl.connected ? win.trf("tray.mode", win.modeTitle(ctl.perfMode))
+                                                         : win.tr("tray.no_daemon")
     readonly property string trayCpuLine: ctl.cpuTemp < 0 ? "" :
-        "CPU: " + (ctl.cpuPower >= 0 ? ctl.cpuPower.toFixed(1) + " Вт · " : "")
-        + (ctl.cpuFreq > 0 ? (ctl.cpuFreq / 1000).toFixed(1) + " ГГц · " : "")
+        "CPU: " + (ctl.cpuPower >= 0 ? ctl.cpuPower.toFixed(1) + " " + win.tr("unit.w") + " · " : "")
+        + (ctl.cpuFreq > 0 ? (ctl.cpuFreq / 1000).toFixed(1) + " " + win.tr("unit.ghz") + " · " : "")
         + ctl.cpuTemp + " °C"
     readonly property string trayBatteryLine: {
         if (ctl.batteryCapacity < 0)
             return "";
-        let s = "Батарея: " + ctl.batteryCapacity + "%";
+        let s = win.trf("tray.battery", ctl.batteryCapacity);
         const p = ctl.batteryPower;
         if (Math.abs(p) >= 0.1)
-            s += " · " + (p > 0 ? "+" : "−") + Math.abs(p).toFixed(1) + " Вт";
+            s += " · " + (p > 0 ? "+" : "−") + Math.abs(p).toFixed(1) + " " + win.tr("unit.w");
         if (win.chargeUpTo < 100)
-            s += " · заряд до " + win.chargeUpTo + "%";
+            s += " · " + win.trf("tray.charge_up_to", win.chargeUpTo);
         else if (!win.hasChargeLimit && ctl.chargeProfile !== "" && ctl.chargeProfile !== "high_capacity")
-            s += " · " + win.chargeTitle[ctl.chargeProfile].toLowerCase();
+            s += " · " + win.chargeTitle(ctl.chargeProfile).toLowerCase();
         return s;
     }
 
@@ -94,29 +166,29 @@ ApplicationWindow {
 
             Platform.MenuItemGroup { id: trayModes }
             Platform.MenuItem {
-                text: "Офис"; checkable: true; group: trayModes
+                text: win.modeTitle("office"); checkable: true; group: trayModes
                 checked: ctl.perfMode === "office"; enabled: win.canSwitchModes
                 onTriggered: ctl.setPerf("office")
             }
             Platform.MenuItem {
-                text: "Баланс"; checkable: true; group: trayModes
+                text: win.modeTitle("balanced"); checkable: true; group: trayModes
                 checked: ctl.perfMode === "balanced"; enabled: win.canSwitchModes
                 onTriggered: ctl.setPerf("balanced")
             }
             Platform.MenuItem {
-                text: "Турбо"; checkable: true; group: trayModes
+                text: win.modeTitle("turbo"); checkable: true; group: trayModes
                 checked: ctl.perfMode === "turbo"; enabled: win.canSwitchModes
                 onTriggered: ctl.setPerf("turbo")
             }
             Platform.MenuSeparator {}
             Platform.MenuItem {
-                text: "Вентиляторы на максимум"; checkable: true
+                text: win.tr("fanmax.title"); checkable: true
                 visible: ctl.fanMax >= 0
                 checked: ctl.fanMax === 1; enabled: ctl.connected
                 onTriggered: ctl.requestFanMax(ctl.fanMax !== 1)
             }
             Platform.MenuItem {
-                text: "Подсветка клавиатуры"; checkable: true
+                text: win.tr("tray.kbd"); checkable: true
                 visible: ctl.kbdBrightness >= 0
                 checked: ctl.kbdBrightness > 0; enabled: ctl.connected
                 onTriggered: ctl.requestKbdBrightness(ctl.kbdBrightness > 0 ? 0
@@ -129,11 +201,11 @@ ApplicationWindow {
                 onTriggered: ctl.requestFnLock(ctl.fnLock !== 1)
             }
             Platform.MenuItem {
-                text: win.visible ? "Скрыть окно" : "Открыть окно"
+                text: win.visible ? win.tr("tray.hide") : win.tr("tray.show")
                 onTriggered: win.visible ? win.hide() : win.showWindow()
             }
             Platform.MenuItem {
-                text: "Выход"
+                text: win.tr("tray.quit")
                 onTriggered: {
                     win.quitting = true;
                     Qt.quit();
@@ -152,10 +224,13 @@ ApplicationWindow {
     Timer {
         interval: 800
         running: win.argValue("--screenshot") !== ""
-        onTriggered: body.grabToImage(r => {
-            r.saveToFile(win.argValue("--screenshot"));
-            Qt.quit();
-        })
+        onTriggered: {
+            // Фигурные скобки нужны: с выражением-стрелкой здесь падал захват кадра.
+            body.grabToImage(r => {
+                r.saveToFile(win.argValue("--screenshot"));
+                Qt.quit();
+            });
+        }
     }
 
     Component.onCompleted: {
@@ -181,26 +256,12 @@ ApplicationWindow {
 
     readonly property bool canSwitchModes: ctl.connected && ctl.profilesAvailable >= 3
 
-    readonly property var modeTitle: ({ office: "Офис", balanced: "Баланс", turbo: "Турбо" })
     readonly property var modeColor: ({ office: "#38bdf8", balanced: "#34d399", turbo: "#fbbf24" })
-    readonly property var modeHint: ({
-        office: "Тише и холоднее, дольше от батареи",
-        balanced: "Обычная работа",
-        turbo: "Максимум мощности, вентиляторы громче"
-    })
     // Замеры для этой модели: {режим: [длительный, кратковременный]}, Вт.
     readonly property var modeLimits: JSON.parse(ctl.modeLimits || "{}")
 
-    readonly property var chargeTitle: ({
-        high_capacity: "Полный заряд", balanced: "Баланс", stationary: "Всегда от сети"
-    })
     readonly property var chargeColor: ({
         high_capacity: "#fbbf24", balanced: "#34d399", stationary: "#38bdf8"
-    })
-    readonly property var chargeHint: ({
-        high_capacity: "Максимум времени работы без розетки — например, в дорогу",
-        balanced: "Хватит на обычный день, а батарея изнашивается медленнее",
-        stationary: "Ноутбук почти всегда подключён к сети — батарея прослужит дольше всего"
     })
     // До скольких процентов заряжает профиль (если драйвер умеет лимит заряда).
     readonly property var chargeLimitOf: ({ high_capacity: 100, balanced: 80, stationary: 60 })
@@ -219,24 +280,19 @@ ApplicationWindow {
         }
     }
     readonly property var kbdColors: [
-        { name: "Белый", c: "#ffffff" }, { name: "Красный", c: "#ff0000" },
-        { name: "Оранжевый", c: "#ff6000" }, { name: "Жёлтый", c: "#ffc800" },
-        { name: "Зелёный", c: "#00ff00" }, { name: "Бирюзовый", c: "#00ffff" },
-        { name: "Синий", c: "#0000ff" }, { name: "Фиолетовый", c: "#a000ff" }
+        { key: "white", c: "#ffffff" }, { key: "red", c: "#ff0000" },
+        { key: "orange", c: "#ff6000" }, { key: "yellow", c: "#ffc800" },
+        { key: "green", c: "#00ff00" }, { key: "cyan", c: "#00ffff" },
+        { key: "blue", c: "#0000ff" }, { key: "purple", c: "#a000ff" }
     ]
 
     // 16800 → «16,8 В».
     function volts(mv) {
-        return (mv / 1000).toFixed(1).replace(".", ",") + " В";
+        const value = (mv / 1000).toFixed(1);
+        return (win.lang === "ru" ? value.replace(".", ",") : value) + " " + win.tr("unit.volt");
     }
 
-    readonly property var pages: [
-        { title: "Производительность", icon: "perf" },
-        { title: "Батарея", icon: "battery" },
-        { title: "Клавиатура", icon: "keys" },
-        { title: "Система", icon: "system" },
-        { title: "О программе", icon: "about" }
-    ]
+    readonly property var pages: ["perf", "battery", "keys", "system", "about"]
 
     header: ToolBar {
         RowLayout {
@@ -257,7 +313,7 @@ ApplicationWindow {
                 color: ctl.connected ? "#3cb371" : "#d9534f"
             }
             Label {
-                text: ctl.connected ? ctl.backend : "нет связи с демоном"
+                text: ctl.connected ? win.backendText(ctl.backend) : win.tr("app.no_daemon")
                 elide: Text.ElideRight
                 Layout.maximumWidth: 320
             }
@@ -286,12 +342,12 @@ ApplicationWindow {
                     color: "#664d03"
                     text: {
                         if (!ctl.connected)
-                            return ctl.errorText + "\nДемон не запущен: sudo systemctl start openrevod";
-                        let s = ctl.actionError;
+                            return win.localize(ctl.errorText) + "\n" + win.tr("warn.daemon_down");
+                        let s = win.localize(ctl.actionError);
                         if (ctl.errorText)
-                            s = (s ? s + "\n" : "") + ctl.errorText;
+                            s = (s ? s + "\n" : "") + win.localize(ctl.errorText);
                         if (!ctl.isMechrevo && !ctl.backend.startsWith("mock"))
-                            s = (s ? s + "\n" : "") + "Модель вне списка поддерживаемых ноутбуков MECHREVO.";
+                            s = (s ? s + "\n" : "") + win.tr("warn.unsupported_model");
                         return s;
                     }
                 }
@@ -352,14 +408,14 @@ ApplicationWindow {
                             contentItem: RowLayout {
                                 spacing: 12
                                 Image {
-                                    source: "img/nav_" + navItem.modelData.icon + (navItem.current ? "_on" : "") + ".svg"
+                                    source: "img/nav_" + navItem.modelData + (navItem.current ? "_on" : "") + ".svg"
                                     sourceSize: Qt.size(20, 20)
                                     Layout.preferredWidth: 20
                                     Layout.preferredHeight: 20
                                 }
                                 Label {
                                     Layout.fillWidth: true
-                                    text: navItem.modelData.title
+                                    text: win.tr("nav." + navItem.modelData)
                                     font.pixelSize: 14
                                     font.weight: navItem.current ? Font.DemiBold : Font.Normal
                                     color: navItem.current ? "#2f7fc1" : win.palette.windowText
@@ -393,7 +449,7 @@ ApplicationWindow {
                         spacing: 14
 
                         Label {
-                            text: "Производительность"
+                            text: win.tr("nav.perf")
                             font.pixelSize: 16
                             font.bold: true
                         }
@@ -413,16 +469,17 @@ ApplicationWindow {
                                     Layout.preferredWidth: 1
                                     imageSize: 64
                                     image: "img/mode_" + mode + ".svg"
-                                    caption: win.modeTitle[mode]
-                                    subtitle: limits ? "≈ " + limits[0] + " Вт" : ""
+                                    caption: win.modeTitle(mode)
+                                    subtitle: limits ? win.trf("mode.watts", limits[0]) : ""
                                     accent: win.modeColor[mode]
                                     checked: ctl.perfMode === mode
                                     enabled: win.canSwitchModes
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 400
-                                    ToolTip.text: win.modeHint[mode] + (limits
-                                        ? (ctl.acOnline === 0 ? "\nCPU от батареи: " : "\nCPU от сети: ")
-                                          + limits[0] + " Вт, кратковременно до " + limits[1] + " Вт"
+                                    ToolTip.text: win.modeHint(mode) + (limits
+                                        ? (ctl.acOnline === 0
+                                           ? win.trf("mode.limits_battery", limits[0], limits[1])
+                                           : win.trf("mode.limits_ac", limits[0], limits[1]))
                                         : "")
                                     // Не даём кнопке переключиться до ответа демона.
                                     onClicked: {
@@ -435,7 +492,7 @@ ApplicationWindow {
 
                         Label {
                             visible: ctl.connected && ctl.perfRaw >= 0 && ctl.perfMode === ""
-                            text: "EC сообщает режим без названия: 0x" + ctl.perfRaw.toString(16).padStart(2, "0")
+                            text: win.trf("perf.unknown_mode", ctl.perfRaw.toString(16).padStart(2, "0"))
                         }
 
                         // Карточка «сейчас».
@@ -458,9 +515,12 @@ ApplicationWindow {
 
                                     Repeater {
                                         model: [
-                                            { v: ctl.cpuPower >= 0 ? ctl.cpuPower.toFixed(1) : "—", u: "Вт", l: "потребление CPU" },
-                                            { v: ctl.cpuFreq > 0 ? (ctl.cpuFreq / 1000).toFixed(2) : "—", u: "ГГц", l: "частота" },
-                                            { v: ctl.cpuTemp >= 0 ? ctl.cpuTemp : "—", u: "°C", l: "температура",
+                                            { v: ctl.cpuPower >= 0 ? ctl.cpuPower.toFixed(1) : "—",
+                                              u: win.tr("unit.w"), l: win.tr("perf.cpu_power") },
+                                            { v: ctl.cpuFreq > 0 ? (ctl.cpuFreq / 1000).toFixed(2) : "—",
+                                              u: win.tr("unit.ghz"), l: win.tr("perf.frequency") },
+                                            { v: ctl.cpuTemp >= 0 ? ctl.cpuTemp : "—",
+                                              u: "°C", l: win.tr("perf.temperature"),
                                               hot: ctl.cpuTemp >= 95 }
                                         ]
                                         Column {
@@ -498,7 +558,7 @@ ApplicationWindow {
                                             id: fanRow
                                             required property int index
                                             readonly property int v: index === 0 ? ctl.fan1 : ctl.fan2
-                                            readonly property string n: index === 0 ? "CPU" : "второй"
+                                            readonly property string n: index === 0 ? "CPU" : win.tr("perf.fan_second")
                                             Layout.fillWidth: true
                                             visible: v >= 0
                                             spacing: 8
@@ -515,7 +575,7 @@ ApplicationWindow {
                                                 }
                                             }
                                             Label {
-                                                text: "вентилятор " + fanRow.n
+                                                text: win.trf("perf.fan", fanRow.n)
                                                 color: "#8a8a8a"
                                                 font.pixelSize: 12
                                             }
@@ -535,7 +595,7 @@ ApplicationWindow {
                                             Label {
                                                 Layout.preferredWidth: 38
                                                 horizontalAlignment: Text.AlignRight
-                                                text: fanRow.v > 0 ? fanRow.v + "%" : "стоит"
+                                                text: fanRow.v > 0 ? fanRow.v + "%" : win.tr("perf.fan_stopped")
                                                 color: "white"
                                                 font.pixelSize: 12
                                             }
@@ -563,7 +623,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: 0
                                 Label {
-                                    text: "Вентиляторы на максимум"
+                                    text: win.tr("fanmax.title")
                                     font.bold: true
                                 }
                                 Label {
@@ -572,10 +632,8 @@ ApplicationWindow {
                                     opacity: 0.65
                                     font.pixelSize: 12
                                     text: ctl.fanMax === 1
-                                        ? "Оба вентилятора на полных оборотах — громко, но ноутбук холоднее. "
-                                          + "После перезагрузки снова включится автоматика."
-                                        : "Для долгой тяжёлой нагрузки: игры, сборка, рендер. "
-                                          + "Обычно автоматика справляется сама."
+                                        ? win.tr("fanmax.on")
+                                        : win.tr("fanmax.off")
                                 }
                             }
                         }
@@ -587,16 +645,16 @@ ApplicationWindow {
                             font.pixelSize: 12
                             visible: Object.keys(win.modeLimits).length > 0
                             text: (ctl.acOnline === 0
-                                ? "Замеры для этой платы при полной нагрузке от батареи. "
-                                : "Замеры для этой платы при полной нагрузке от USB-C PD 100 Вт. ")
-                                + "Мощность зависит от прошивки и источника питания."
+                                ? win.tr("perf.measured_battery")
+                                : win.tr("perf.measured_ac"))
+                                + win.tr("perf.measured_suffix")
                         }
                         Label {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             opacity: 0.6
                             font.pixelSize: 12
-                            text: "Командой: openrevo perf office|balanced|turbo, openrevo fanmax on|off — можно назначить на сочетание клавиш."
+                            text: win.tr("perf.cli_hint")
                         }
                         Item { Layout.fillHeight: true }
                     }
@@ -617,11 +675,11 @@ ApplicationWindow {
                             if (!isFinite(hours) || hours <= 0 || hours > 48)
                                 return "";
                             const h = Math.floor(hours), m = Math.round((hours - h) * 60);
-                            return h > 0 ? h + " ч " + m + " мин" : m + " мин";
+                            return h > 0 ? win.trf("duration.hm", h, m) : win.trf("duration.m", m);
                         }
 
                         Label {
-                            text: "Батарея"
+                            text: win.tr("nav.battery")
                             font.pixelSize: 16
                             font.bold: true
                         }
@@ -654,12 +712,14 @@ ApplicationWindow {
                                             color: "white"
                                             font.pixelSize: 15
                                             text: {
-                                                const st = { "Charging": "⚡ Заряжается", "Discharging": "Разряжается",
-                                                             "Not charging": "⏸ Не заряжается", "Full": "Заряжена" };
+                                                const st = { "Charging": win.tr("batt.state.charging"),
+                                                             "Discharging": win.tr("batt.state.discharging"),
+                                                             "Not charging": win.tr("batt.state.not_charging"),
+                                                             "Full": win.tr("batt.state.full") };
                                                 // Зарядку остановил лимит, а не что-то непонятное.
                                                 if (ctl.batteryStatus === "Not charging" && ctl.acOnline === 1
                                                         && win.chargeUpTo < 100 && ctl.batteryCapacity >= win.chargeUpTo - 2)
-                                                    return "⏸ Заряд держится на уровне " + win.chargeUpTo + "%";
+                                                    return win.trf("batt.held_at", win.chargeUpTo);
                                                 return st[ctl.batteryStatus] || ctl.batteryStatus || "—";
                                             }
                                         }
@@ -667,15 +727,15 @@ ApplicationWindow {
                                             color: "#bbbbbb"
                                             text: {
                                                 const p = ctl.batteryPower;
-                                                let s = ctl.acOnline === 1 ? "от сети" : "от батареи";
+                                                let s = ctl.acOnline === 1 ? win.tr("batt.on_ac") : win.tr("batt.on_battery");
                                                 if (Math.abs(p) >= 0.1)
-                                                    s += " · " + (p > 0 ? "+" : "−") + Math.abs(p).toFixed(1) + " Вт";
+                                                    s += " · " + (p > 0 ? "+" : "−") + Math.abs(p).toFixed(1) + " " + win.tr("unit.w");
                                                 const e = ctl.batteryEnergy, f = ctl.batteryEnergyFull;
                                                 if (p < -0.5 && e > 0)
-                                                    s += " · осталось ~" + batPage.hm(e / -p);
+                                                    s += " · " + win.trf("batt.remaining", batPage.hm(e / -p));
                                                 else if (p > 0.5 && e > 0 && f > 0) {
                                                     const t = batPage.hm((f - e) / p);
-                                                    if (t) s += " · до полной ~" + t;
+                                                    if (t) s += " · " + win.trf("batt.until_full", t);
                                                 }
                                                 return s;
                                             }
@@ -721,9 +781,9 @@ ApplicationWindow {
                                         let s = [];
                                         const e = ctl.batteryEnergy, f = ctl.batteryEnergyFull, d = ctl.batteryEnergyDesign;
                                         if (e > 0 && f > 0)
-                                            s.push(e.toFixed(1) + " из " + f.toFixed(1) + " Вт·ч");
+                                            s.push(win.trf("batt.energy_of", e.toFixed(1), f.toFixed(1)));
                                         if (f > 0 && d > 0)
-                                            s.push("полная ёмкость " + Math.round(f / d * 100) + "% от паспортной (" + d.toFixed(0) + " Вт·ч)");
+                                            s.push(win.trf("batt.design_capacity", Math.round(f / d * 100), d.toFixed(0)));
                                         return s.join(" · ");
                                     }
                                 }
@@ -735,12 +795,12 @@ ApplicationWindow {
                                     font.pixelSize: 12
                                     visible: text.length > 0
                                     readonly property string volts: ctl.chargeVoltageMv > 0
-                                        ? "EC заряжает до " + win.volts(ctl.chargeVoltageMv) + " из "
-                                          + win.volts(ctl.fullVoltageMv) : ""
+                                        ? win.trf("batt.ec_charges_to", win.volts(ctl.chargeVoltageMv),
+                                                  win.volts(ctl.fullVoltageMv)) : ""
                                     text: {
                                         let s = [];
                                         if (ctl.batteryCycles >= 0)
-                                            s.push("циклов: " + ctl.batteryCycles);
+                                            s.push(win.trf("batt.cycles", ctl.batteryCycles));
                                         if (volts !== "")
                                             s.push(volts);
                                         return s.join(" · ");
@@ -752,9 +812,7 @@ ApplicationWindow {
                                     }
                                     ToolTip.visible: voltageArea.containsMouse && ctl.chargeVoltageMv > 0
                                     ToolTip.delay: 300
-                                    ToolTip.text: "Батарея рассчитана на заряд до " + win.volts(ctl.fullVoltageMv)
-                                        + ". Прошивка ноутбука снижает это напряжение, чтобы беречь батарею "
-                                        + "по мере износа, — и в батарею входит меньше энергии."
+                                    ToolTip.text: win.trf("batt.voltage_tip", win.volts(ctl.fullVoltageMv))
                                 }
                                 Label {
                                     Layout.fillWidth: true
@@ -762,15 +820,14 @@ ApplicationWindow {
                                     color: "#999999"
                                     font.pixelSize: 12
                                     visible: ctl.voltageDerating > 0
-                                    text: "Прошивка недозаряжает батарею на " + win.volts(ctl.fullVoltageMv - ctl.chargeVoltageMv)
-                                        + " — поэтому полная ёмкость ниже паспортной, "
-                                        + "даже если сама батарея изношена меньше."
+                                    text: win.trf("batt.derating",
+                                                  win.volts(ctl.fullVoltageMv - ctl.chargeVoltageMv))
                                 }
                             }
                         }
 
                         Label {
-                            text: "Профиль заряда"
+                            text: win.tr("batt.profile_title")
                             font.pixelSize: 15
                             font.bold: true
                         }
@@ -789,14 +846,14 @@ ApplicationWindow {
                                     Layout.preferredWidth: 1
                                     imageSize: 64
                                     image: "img/charge_" + profile + ".svg"
-                                    caption: win.chargeTitle[profile]
-                                    subtitle: win.hasChargeLimit ? "до " + win.chargeLimitOf[profile] + "%" : ""
+                                    caption: win.chargeTitle(profile)
+                                    subtitle: win.hasChargeLimit ? win.trf("batt.upto", win.chargeLimitOf[profile]) : ""
                                     accent: win.chargeColor[profile]
                                     checked: ctl.chargeProfile === profile
                                     enabled: ctl.connected && (ctl.chargeProfile !== "" || win.hasChargeLimit)
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 400
-                                    ToolTip.text: win.chargeHint[profile]
+                                    ToolTip.text: win.chargeHint(profile)
                                     onClicked: {
                                         checked = Qt.binding(() => ctl.chargeProfile === profile);
                                         ctl.setCharge(profile);
@@ -809,8 +866,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             visible: win.hasChargeLimit && ctl.connected && ctl.chargeProfile === ""
                             wrapMode: Text.Wrap
-                            text: "Сейчас задан свой лимит: заряд до " + win.chargeUpTo + "% (командой openrevo limit). "
-                                + "Выберите профиль, чтобы вернуться к обычным настройкам."
+                            text: win.trf("batt.custom_limit", win.chargeUpTo)
                         }
 
                         Label {
@@ -818,13 +874,7 @@ ApplicationWindow {
                             wrapMode: Text.Wrap
                             opacity: 0.7
                             visible: win.hasChargeLimit
-                            text: "Батарея стареет быстрее, если подолгу держать её заряженной до 100%. "
-                                + "Если ноутбук в основном работает от розетки, выберите «Баланс» или «Всегда от сети»: "
-                                + "зарядка остановится на нужном уровне, а ноутбук продолжит работать от сети. "
-                                + "Перед поездкой включите «Полный заряд».\n\n"
-                                + "Если заряд уже выше выбранного уровня, он не сбрасывается — батарея просто "
-                                + "не заряжается, пока не разрядится ниже. Настройка хранится в самом ноутбуке "
-                                + "и работает, даже когда программа закрыта."
+                            text: win.tr("batt.limit_tip")
                         }
 
                         Label {
@@ -832,9 +882,7 @@ ApplicationWindow {
                             wrapMode: Text.Wrap
                             opacity: 0.7
                             visible: ctl.connected && !win.hasChargeLimit && ctl.chargeProfile !== ""
-                            text: "Уровень заряда для каждого профиля определяет прошивка ноутбука. "
-                                + "В щадящих профилях индикатор может показывать 100% при меньшем запасе энергии. "
-                                + "Задать точный процент на этой модели нельзя."
+                            text: win.tr("batt.fw_note")
                         }
                         Item { Layout.fillHeight: true }
                     }
@@ -845,7 +893,7 @@ ApplicationWindow {
                         spacing: 12
 
                         Label {
-                            text: "Клавиатура"
+                            text: win.tr("nav.keys")
                             font.pixelSize: 16
                             font.bold: true
                         }
@@ -869,7 +917,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: 0
                                 Label {
-                                    text: "Подсветка клавиатуры"
+                                    text: win.tr("kbd.backlight")
                                     font.bold: true
                                 }
                                 Label {
@@ -877,8 +925,7 @@ ApplicationWindow {
                                     wrapMode: Text.Wrap
                                     opacity: 0.65
                                     font.pixelSize: 12
-                                    text: "Яркость меняется и клавишей Fn на ноутбуке — программа её запомнит "
-                                        + "и вернёт после перезагрузки."
+                                    text: win.tr("kbd.hint")
                                 }
                             }
                         }
@@ -890,7 +937,7 @@ ApplicationWindow {
                             spacing: 6
 
                             Label {
-                                text: "Яркость"
+                                text: win.tr("kbd.brightness")
                                 Layout.preferredWidth: 70
                             }
                             Repeater {
@@ -919,7 +966,7 @@ ApplicationWindow {
                             spacing: 8
 
                             Label {
-                                text: "Цвет"
+                                text: win.tr("kbd.color")
                                 Layout.preferredWidth: 70
                             }
                             Repeater {
@@ -946,7 +993,7 @@ ApplicationWindow {
                                     }
                                     ToolTip.visible: swatchArea.containsMouse
                                     ToolTip.delay: 400
-                                    ToolTip.text: swatch.modelData.name
+                                    ToolTip.text: win.tr("kbd.color." + swatch.modelData.key)
                                 }
                             }
                             Item { Layout.fillWidth: true }
@@ -971,7 +1018,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: 0
                                 Label {
-                                    text: ctl.fnLock < 0 ? "Fn Lock не поддерживается" : "Fn Lock"
+                                    text: ctl.fnLock < 0 ? win.tr("kbd.fn_unsupported") : "Fn Lock"
                                     font.bold: true
                                 }
                                 Label {
@@ -980,8 +1027,8 @@ ApplicationWindow {
                                     opacity: 0.65
                                     font.pixelSize: 12
                                     text: ctl.fnLock === 1
-                                        ? "Верхний ряд работает как F1–F12, мультимедиа — с Fn."
-                                        : "Верхний ряд — мультимедиа и яркость, F1–F12 — с Fn."
+                                        ? win.tr("kbd.fn_on")
+                                        : win.tr("kbd.fn_off")
                                 }
                             }
                         }
@@ -990,84 +1037,115 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             opacity: 0.7
-                            text: "Командой: <tt>openrevo fnlock toggle</tt>, <tt>openrevo kbd toggle</tt>, "
-                                + "<tt>openrevo kbd color blue</tt>."
+                            text: win.tr("kbd.cli_hint")
                         }
                         Item { Layout.fillHeight: true }
                     }
 
                     // --- Система ---
-                    ColumnLayout {
-                        spacing: 8
+                    ScrollView {
+                        id: sysScroll
+                        clip: true
+                        contentWidth: availableWidth
 
-                        Label {
-                            text: "Питание"
-                            font.pixelSize: 16
-                            font.bold: true
-                            visible: ctl.usbPowershare >= 0 || ctl.acAutoBoot >= 0
-                        }
+                        ColumnLayout {
+                            width: sysScroll.availableWidth
+                            spacing: 8
 
-                        Repeater {
-                            model: [
-                                { key: "usb", title: "USB при выключенном ноутбуке",
-                                  hint: "Порты USB дают питание, когда ноутбук выключен, — можно заряжать телефон. "
-                                      + "От батареи это расходует заряд." },
-                                { key: "boot", title: "Включаться при подключении зарядки",
-                                  hint: "Ноутбук сам включится, как только к нему подключат зарядку." }
-                            ]
-                            RowLayout {
-                                id: powerRow
-                                required property var modelData
-                                readonly property int value: modelData.key === "usb" ? ctl.usbPowershare : ctl.acAutoBoot
-                                Layout.fillWidth: true
-                                visible: value >= 0
-                                spacing: 10
+                            Label {
+                                text: win.tr("system.power")
+                                font.pixelSize: 16
+                                font.bold: true
+                                visible: ctl.usbPowershare >= 0 || ctl.acAutoBoot >= 0
+                            }
 
-                                Switch {
-                                    enabled: ctl.connected
-                                    checked: powerRow.value === 1
-                                    onToggled: {
-                                        const want = checked;
-                                        checked = Qt.binding(() => powerRow.value === 1);
-                                        if (powerRow.modelData.key === "usb")
-                                            ctl.requestUsbPowershare(want);
-                                        else
-                                            ctl.requestAcAutoBoot(want);
-                                    }
-                                }
-                                ColumnLayout {
+                            Repeater {
+                                model: [
+                                    { key: "usb" },
+                                    { key: "boot" }
+                                ]
+                                RowLayout {
+                                    id: powerRow
+                                    required property var modelData
+                                    readonly property int value: modelData.key === "usb" ? ctl.usbPowershare : ctl.acAutoBoot
                                     Layout.fillWidth: true
-                                    spacing: 0
-                                    Label {
-                                        text: powerRow.modelData.title
-                                        font.bold: true
+                                    visible: value >= 0
+                                    spacing: 10
+
+                                    Switch {
+                                        enabled: ctl.connected
+                                        checked: powerRow.value === 1
+                                        onToggled: {
+                                            const want = checked;
+                                            checked = Qt.binding(() => powerRow.value === 1);
+                                            if (powerRow.modelData.key === "usb")
+                                                ctl.requestUsbPowershare(want);
+                                            else
+                                                ctl.requestAcAutoBoot(want);
+                                        }
                                     }
-                                    Label {
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        wrapMode: Text.Wrap
-                                        opacity: 0.65
-                                        font.pixelSize: 12
-                                        text: powerRow.modelData.hint
+                                        spacing: 0
+                                        Label {
+                                            text: win.tr("system." + powerRow.modelData.key + "_title")
+                                            font.bold: true
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.Wrap
+                                            opacity: 0.65
+                                            font.pixelSize: 12
+                                            text: win.tr("system." + powerRow.modelData.key + "_hint")
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        Item { implicitHeight: 8; visible: ctl.usbPowershare >= 0 || ctl.acAutoBoot >= 0 }
+                            Item { implicitHeight: 8; visible: ctl.usbPowershare >= 0 || ctl.acAutoBoot >= 0 }
 
-                        Label {
-                            text: "Сведения о системе"
-                            font.pixelSize: 16
-                            font.bold: true
+                            // Переключатель языка — над сведениями о системе.
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+
+                                Label {
+                                    text: win.tr("system.language")
+                                    font.bold: true
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+                                ComboBox {
+                                    id: languageBox
+                                    Layout.preferredWidth: 170
+                                    model: win.languages
+                                    textRole: "name"
+                                    currentIndex: win.languageIndex
+                                    onActivated: index => ctl.changeLanguage(win.languages[index].code)
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                opacity: 0.65
+                                font.pixelSize: 12
+                                text: win.tr("system.language_hint")
+                            }
+
+                            Label {
+                                text: win.tr("system.info")
+                                font.pixelSize: 16
+                                font.bold: true
+                            }
+                            TextArea {
+                                Layout.fillWidth: true
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: Text.Wrap
+                                text: win.deviceInfoText()
+                            }
+                            Item { Layout.fillHeight: true }
                         }
-                        TextArea {
-                            Layout.fillWidth: true
-                            readOnly: true
-                            selectByMouse: true
-                            wrapMode: Text.Wrap
-                            text: ctl.deviceInfo + (ctl.connected ? "\nБэкенд: " + ctl.backend : "")
-                        }
-                        Item { Layout.fillHeight: true }
                     }
 
                     // --- О программе ---
@@ -1081,16 +1159,7 @@ ApplicationWindow {
                             wrapMode: Text.Wrap
                             textFormat: Text.MarkdownText
                             onLinkActivated: link => Qt.openUrlExternally(link)
-                            text: "## Open Revo для Linux\n\n"
-                                + "Режимы производительности и профили заряда ноутбуков MECHREVO на платформе "
-                                + "Uniwill / TongFang — то, что в Windows делает фирменный ControlCenter.\n\n"
-                                + "Работает через [tuxedo-drivers](https://gitlab.com/tuxedocomputers/development/packages/tuxedo-drivers) "
-                                + "(© TUXEDO Computers) с патчами для MECHREVO; патч проверки производителя — из пакета "
-                                + "[mechrevo-drivers-dkms](https://aur.archlinux.org/packages/mechrevo-drivers-dkms). "
-                                + "Значения режимов сверены с [OpenRevo](https://github.com/faintonce/open-revo) для Windows.\n\n"
-                                + "**Внимание:** авторы не связаны с MECHREVO, TongFang и TUXEDO и не несут ответственности "
-                                + "за возможные неполадки. Используйте на свой страх и риск.\n\n"
-                                + "Лицензия: GNU GPL v3 или новее; драйвер — GNU GPL v2."
+                            text: win.tr("about.text")
                         }
                     }
                 }
