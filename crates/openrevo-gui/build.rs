@@ -8,6 +8,7 @@ fn main() {
     .qt_module("Quick")
     .qt_module("QuickControls2")
     .qrc_resources([
+        "qml/strings.js",
         "qml/img/mode_office.svg",
         "qml/img/mode_balanced.svg",
         "qml/img/mode_turbo.svg",

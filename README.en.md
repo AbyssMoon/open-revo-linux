@@ -1,12 +1,13 @@
 # Open Revo for Linux
 
-[Русский](README.md) · **English**
+[Русский](README.md) · **English** · [简体中文](README.zh.md)
 
 Open Revo controls performance modes, battery charging and keyboard settings on
 MECHREVO laptops built on the Uniwill / TongFang platform. It includes a Qt 6
 desktop app with a tray menu, a command-line client and a system daemon.
-The interface and diagnostic messages are in Russian. The commands below work
-regardless of your desktop language.
+The desktop interface can be switched between Russian, English and Chinese in
+the **System** tab; the choice is remembered. The CLI and daemon logs remain in
+Russian. The commands below work regardless of your desktop language.
 
 [Download the latest release](https://github.com/AbyssMoon/open-revo-linux/releases/latest) ·
 [Supported models](#supported-models) · [Installation](#installation) ·
@@ -100,6 +101,8 @@ Available controls depend on the board and firmware.
 - Switch modes in the app, from the tray menu or with a keyboard shortcut bound
   to a CLI command. The daemon saves the selection and attempts to restore it at
   startup and after resume.
+- Switch the interface language between Russian, English and Chinese in the
+  System tab; the choice is remembered.
 - Choose a charging profile, set keyboard brightness and colour, and toggle Fn Lock.
 - On supported hardware, run fans at maximum speed, power USB ports while the
   laptop is off or boot when AC power is connected.

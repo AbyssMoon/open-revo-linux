@@ -1,6 +1,7 @@
 //! QObject `Controller`, через который QML общается с демоном openrevod.
 
 use std::fs;
+use std::path::PathBuf;
 use std::pin::Pin;
 
 use cxx_qt::Threading;
@@ -74,7 +75,15 @@ pub mod qobject {
         #[qproperty(QString, battery_status)]
         /// -1 — неизвестно, 0 — от батареи, 1 — от сети.
         #[qproperty(i32, ac_online)]
-        #[qproperty(QString, device_info)]
+        /// Язык интерфейса: `ru`, `en` или `zh`.
+        #[qproperty(QString, language)]
+        #[qproperty(QString, sys_vendor)]
+        #[qproperty(QString, sys_product)]
+        #[qproperty(QString, sys_board)]
+        #[qproperty(QString, sys_bios_version)]
+        #[qproperty(QString, sys_bios_date)]
+        #[qproperty(QString, sys_ec_version)]
+        #[qproperty(QString, sys_serial)]
         #[qproperty(bool, is_mechrevo)]
         /// JSON `{режим: [длительный, кратковременный]}` — замеры для этой модели или `{}`.
         #[qproperty(QString, mode_limits)]
@@ -107,6 +116,10 @@ pub mod qobject {
 
         #[qinvokable]
         fn request_fn_lock(self: Pin<&mut Controller>, enabled: bool);
+
+        /// Сменить язык интерфейса (`ru`, `en`, `zh`) и запомнить выбор.
+        #[qinvokable]
+        fn change_language(self: Pin<&mut Controller>, language: &QString);
 
         /// Начать принимать запросы от повторных запусков интерфейса.
         #[qinvokable]
@@ -158,7 +171,14 @@ pub struct ControllerRust {
     battery_energy_design: f64,
     battery_status: QString,
     ac_online: i32,
-    device_info: QString,
+    language: QString,
+    sys_vendor: QString,
+    sys_product: QString,
+    sys_board: QString,
+    sys_bios_version: QString,
+    sys_bios_date: QString,
+    sys_ec_version: QString,
+    sys_serial: QString,
     is_mechrevo: bool,
     mode_limits: QString,
 }
@@ -199,10 +219,64 @@ impl Default for ControllerRust {
             battery_energy_design: -1.0,
             battery_status: QString::default(),
             ac_online: -1,
-            device_info: QString::default(),
+            language: QString::from(load_language()),
+            sys_vendor: QString::default(),
+            sys_product: QString::default(),
+            sys_board: QString::default(),
+            sys_bios_version: QString::default(),
+            sys_bios_date: QString::default(),
+            sys_ec_version: QString::default(),
+            sys_serial: QString::default(),
             is_mechrevo: false,
             mode_limits: QString::from("{}"),
         }
+    }
+}
+
+/// Приводит сохранённый код языка к одному из поддерживаемых.
+fn normalize_language(code: Option<&str>) -> &'static str {
+    match code {
+        Some("en") => "en",
+        Some("zh") => "zh",
+        _ => "ru",
+    }
+}
+
+/// Файл настроек интерфейса: `$XDG_CONFIG_HOME/openrevo/gui.json`.
+fn settings_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("openrevo").join("gui.json"))
+}
+
+fn read_settings() -> Option<serde_json::Value> {
+    let text = fs::read_to_string(settings_path()?).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn load_language() -> &'static str {
+    normalize_language(
+        read_settings()
+            .as_ref()
+            .and_then(|v| v.get("language"))
+            .and_then(|v| v.as_str()),
+    )
+}
+
+/// Сохраняет язык, не затирая остальные поля файла настроек.
+fn save_language(language: &str) {
+    let Some(path) = settings_path() else { return };
+    let mut settings = read_settings().unwrap_or_else(|| serde_json::json!({}));
+    let Some(obj) = settings.as_object_mut() else { return };
+    obj.insert("language".into(), serde_json::json!(language));
+    let Some(parent) = path.parent() else { return };
+    if fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&settings) {
+        let _ = fs::write(path, text + "\n");
     }
 }
 
@@ -371,14 +445,16 @@ impl qobject::Controller {
         }
 
         let i = &s.sysinfo;
-        let mut info = format!(
-            "Производитель: {}\nМодель: {}\nПлата: {}\nBIOS: {} ({})\nEC: {}",
-            i.vendor, i.product, i.board, i.bios_version, i.bios_date, i.ec_version
-        );
-        if !i.serial.is_empty() {
-            info.push_str(&format!("\nСерийный номер: {}", i.serial));
-        }
-        self.as_mut().set_device_info(QString::from(info.as_str()));
+        self.as_mut().set_sys_vendor(QString::from(i.vendor.as_str()));
+        self.as_mut().set_sys_product(QString::from(i.product.as_str()));
+        self.as_mut().set_sys_board(QString::from(i.board.as_str()));
+        self.as_mut()
+            .set_sys_bios_version(QString::from(i.bios_version.as_str()));
+        self.as_mut()
+            .set_sys_bios_date(QString::from(i.bios_date.as_str()));
+        self.as_mut()
+            .set_sys_ec_version(QString::from(i.ec_version.as_str()));
+        self.as_mut().set_sys_serial(QString::from(i.serial.as_str()));
         self.as_mut().set_is_mechrevo(i.is_mechrevo());
         let on_battery = *self.ac_online() == 0;
         let limits: serde_json::Map<String, serde_json::Value> = PerfMode::ALL
@@ -440,6 +516,16 @@ impl qobject::Controller {
         self.apply_action(ipc::request(&Request::SetFnLock { enabled }));
     }
 
+    pub fn change_language(mut self: Pin<&mut Self>, language: &QString) {
+        let code = language.to_string();
+        let code = match code.as_str() {
+            "ru" | "en" | "zh" => code.as_str(),
+            _ => return,
+        };
+        self.as_mut().set_language(QString::from(code));
+        save_language(code);
+    }
+
     pub fn listen_instances(self: Pin<&mut Self>) {
         let thread = self.qt_thread();
         crate::single_instance::listen(move || {
@@ -461,5 +547,19 @@ impl qobject::Controller {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_language;
+
+    #[test]
+    fn keeps_only_supported_languages() {
+        assert_eq!(normalize_language(Some("ru")), "ru");
+        assert_eq!(normalize_language(Some("en")), "en");
+        assert_eq!(normalize_language(Some("zh")), "zh");
+        assert_eq!(normalize_language(Some("de")), "ru");
+        assert_eq!(normalize_language(None), "ru");
     }
 }
