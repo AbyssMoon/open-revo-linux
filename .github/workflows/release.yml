@@ -1,6 +1,6 @@
 name: Release
 
-# git tag v0.1.0 && git push origin v0.1.0 → релиз с архивом, RPM и deb.
+# Push a vX.Y.Z tag to publish the archive, RPM and DEB.
 on:
   push:
     tags: ["v*"]
@@ -10,20 +10,20 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   portable:
-    # Старая glibc — архив запустится на большем числе дистрибутивов.
+    # An older glibc lets the archive run on more distributions.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - name: Версия тега совпадает с Cargo.toml
+      - name: Check tag against Cargo.toml
         run: |
           v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "тег $GITHUB_REF_NAME, а в Cargo.toml $v" >&2; exit 1; }
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $v" >&2; exit 1; }
 
-      - name: Системные зависимости
+      - name: System dependencies
         run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev
 
-      - name: Кеш тулчейна
+      - name: Cache toolchain
         uses: actions/cache@v6.1.0
         with:
           path: |
@@ -32,13 +32,13 @@ jobs:
             .toolchain/cargo
           key: toolchain-${{ hashFiles('scripts/setup-toolchain.sh', 'Cargo.lock') }}
 
-      - name: Тулчейн (Rust, Qt 6.8.3)
+      - name: Toolchain (Rust, Qt 6.8.3)
         run: ./scripts/setup-toolchain.sh
 
-      - name: Переносная сборка
+      - name: Portable build
         run: ./scripts/make-portable.sh
 
-      - name: Пакет .deb
+      - name: Build DEB package
         run: ./scripts/make-deb.sh --no-build
 
       - uses: actions/upload-artifact@v7.0.2
@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: fedora:45
     steps:
-      - name: Инструменты сборки RPM
+      - name: RPM build tools
         run: dnf install -y --setopt=install_weak_deps=False git rpm-build systemd-rpm-macros xz tar
 
       - uses: actions/checkout@v7.0.1
@@ -92,39 +92,39 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Релиз на GitHub
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           rpm="$(cd dist && ls openrevo-*.rpm)"
           deb="$(cd dist && ls openrevo_*_amd64.deb)"
-          # Раздел «## <версия>» из CHANGELOG.md — что нового для пользователя.
+          # Read the release notes from the matching CHANGELOG.md section.
           awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v {on = 1; next} /^## / {on = 0} on' \
               CHANGELOG.md > notes.md
           [ -s notes.md ] && printf '\n---\n\n' >> notes.md
           cat >> notes.md <<EOF
-          **Fedora (RPM x86_64)** — демон при старте системы, трей при входе, драйвер через DKMS:
+          **Fedora (RPM x86_64)** — installs the system daemon, desktop tray app and DKMS driver.
 
           \`\`\`sh
           sudo dnf install ./$rpm
           \`\`\`
 
-          **Ubuntu 24.04+, Debian 13+, Linux Mint 22+ (deb)** — то же самое:
+          **Ubuntu 24.04+, Debian 13+, Linux Mint 22+ (DEB)** — includes the same components.
 
           \`\`\`sh
           sudo apt install ./$deb
           \`\`\`
 
-          Если DKMS требует другую версию GCC, см. [инструкцию для Ubuntu](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#dkms).
+          If DKMS needs a different GCC version, see the [Ubuntu instructions](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#dkms-troubleshooting).
 
-          **Другие дистрибутивы (переносная сборка)** — ничего не устанавливает:
+          **Other distributions (portable build)** — run without installing.
 
           \`\`\`sh
           tar xf openrevo-portable.tar.xz && cd openrevo-portable
           ./build-driver.sh && ./run.sh
           \`\`\`
 
-          С включённым Secure Boot модули нужно подписать — см. [README](https://github.com/${{ github.repository }}#secure-boot).
+          With Secure Boot enabled, sign the modules as described in the [README](https://github.com/${{ github.repository }}#secure-boot).
           EOF
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "${{ github.repository }}" --title "Open Revo $GITHUB_REF_NAME" --notes-file notes.md

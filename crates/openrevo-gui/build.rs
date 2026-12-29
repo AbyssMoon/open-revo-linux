@@ -26,10 +26,10 @@ fn translations() -> Vec<QResourceFile> {
                 .args(["-idbased", &source, "-qm"])
                 .arg(&dest)
                 .status()
-                .expect("Нужен Qt 6 Linguist (lrelease), укажите LRELEASE");
+                .expect("Qt 6 Linguist required, set LRELEASE to the path to lrelease");
             assert!(status.success(), "lrelease: {source}");
-            // cxx-qt отслеживает и сами .qm как входные файлы. С меткой времени
-            // запуска lrelease Cargo каждый раз повторно запускал бы build.rs.
+            // cxx-qt tracks generated .qm files as inputs. Use source timestamps so Cargo does not rerun
+            // build.rs on every build.
             let modified = std::fs::metadata(&source).unwrap().modified().unwrap();
             std::fs::File::open(&dest).unwrap().set_modified(modified).unwrap();
             QResourceFile::new(dest).alias(format!("qml/i18n/{name}"))

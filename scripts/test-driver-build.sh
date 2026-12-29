@@ -1,5 +1,5 @@
 #!/bin/bash
-# Без root: замены make, DKMS и systemd существуют только в каталоге теста.
+# Run without root. Mock make, DKMS and systemd only inside the test directory.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)

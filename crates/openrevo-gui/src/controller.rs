@@ -1,4 +1,4 @@
-//! QObject `Controller`, через который QML общается с демоном openrevod.
+//! Controller bridges QML and openrevod.
 
 use std::fs;
 use std::io::{self, Write};
@@ -26,60 +26,61 @@ pub mod qobject {
         #[qml_element]
         #[qproperty(bool, connected)]
         #[qproperty(QString, error_text)]
-        /// Ошибка последнего действия (демон доступен, но команда не прошла).
+        /// Last command error while the daemon was reachable.
         #[qproperty(QString, action_error)]
         #[qproperty(QString, backend)]
-        /// Имя режима (`office`, `balanced`, `turbo`) или пусто, если неизвестен.
+        /// Mode name (office, balanced or turbo), empty if unknown.
         #[qproperty(QString, perf_mode)]
         #[qproperty(i32, perf_raw)]
-        /// 3 — драйвер включил режимы для платы, 0 — нет.
+        /// The driver reports 3 modes on listed boards and 0 otherwise.
         #[qproperty(i32, profiles_available)]
-        /// `high_capacity`, `balanced`, `stationary` или пусто.
+        /// high_capacity, balanced, stationary or empty.
         #[qproperty(QString, charge_profile)]
-        /// Лимит заряда, % (-1 — драйвер не поддерживает; 100 — без лимита).
+        /// Charge limit in percent (-1 unsupported, 100 unrestricted).
         #[qproperty(i32, charge_limit)]
-        /// EC соблюдает лимит (`0x0742` бит 2).
+        /// The EC enforces the limit (bit 2 of 0x0742).
         #[qproperty(bool, charge_limit_active)]
-        /// -1 — не поддерживается, 0 — выключен, 1 — включён.
+        /// -1 unsupported, 0 off, 1 on.
         #[qproperty(i32, fn_lock)]
-        /// Вентиляторы, % (-1 — неизвестно).
+        /// Fan speeds in percent (-1 unknown).
         #[qproperty(i32, fan1)]
         #[qproperty(i32, fan2)]
-        /// Вентиляторы на максимум: -1 — неизвестно, 0 — авто, 1 — максимум.
+        /// Fan override (-1 unknown, 0 automatic, 1 maximum).
         #[qproperty(i32, fan_max)]
-        /// Яркость подсветки клавиатуры (-1 — подсветки нет, 0 — выключена).
+        /// Keyboard brightness (-1 unavailable, 0 off).
         #[qproperty(i32, kbd_brightness)]
         #[qproperty(i32, kbd_max)]
-        /// Цвет подсветки `#rrggbb`; пусто — одноцветная.
+        /// Backlight color as #rrggbb, empty for single-color keyboards.
         #[qproperty(QString, kbd_color)]
-        /// -1 — не поддерживается, 0 / 1.
+        /// -1 unsupported, 0 off, 1 on.
         #[qproperty(i32, usb_powershare)]
         #[qproperty(i32, ac_auto_boot)]
-        /// Циклы батареи (-1 — неизвестно).
+        /// Battery cycles (-1 unknown).
         #[qproperty(i32, battery_cycles)]
-        /// До какого напряжения EC заряжает и сколько просит батарея, мВ (-1 — неизвестно).
+        /// EC target and battery-requested voltage in mV (-1 unknown).
         #[qproperty(i32, charge_voltage_mv)]
         #[qproperty(i32, full_voltage_mv)]
-        /// Снижение напряжения на банку, мВ.
+        /// Voltage reduction per cell in mV.
         #[qproperty(i32, voltage_derating)]
-        /// Потребление пакета CPU, Вт (-1 — неизвестно).
+        /// CPU package power in watts (-1 unknown).
         #[qproperty(f64, cpu_power)]
-        /// Средняя частота ядер, МГц, и температура (Tctl), °C (-1 — неизвестно).
+        /// Mean core frequency in MHz and Tctl temperature in °C (-1 unknown).
         #[qproperty(i32, cpu_freq)]
         #[qproperty(i32, cpu_temp)]
         #[qproperty(i32, battery_capacity)]
-        /// Мощность заряда (+) или разряда (−), Вт; 0 — не идёт.
+        /// Battery power in watts (positive charging, negative discharging, zero idle).
         #[qproperty(f64, battery_power)]
-        /// Текущая, полная и паспортная ёмкость, Вт·ч (-1 — неизвестно).
+        /// Current, full and design capacity in Wh (-1 unknown).
         #[qproperty(f64, battery_energy)]
         #[qproperty(f64, battery_energy_full)]
         #[qproperty(f64, battery_energy_design)]
         /// Charging / Discharging / Not charging / Full.
         #[qproperty(QString, battery_status)]
-        /// -1 — неизвестно, 0 — от батареи, 1 — от сети.
+        /// -1 unknown, 0 battery, 1 AC.
         #[qproperty(i32, ac_online)]
-        /// Язык интерфейса: `ru`, `en` или `zh`.
+        /// Saved UI preference (auto, en, ru or zh) and resolved system language.
         #[qproperty(QString, language)]
+        #[qproperty(QString, system_language)]
         #[qproperty(bool, settings_failed)]
         #[qproperty(QString, sys_vendor)]
         #[qproperty(QString, sys_product)]
@@ -89,7 +90,7 @@ pub mod qobject {
         #[qproperty(QString, sys_ec_version)]
         #[qproperty(QString, sys_serial)]
         #[qproperty(bool, is_mechrevo)]
-        /// JSON `{режим: [длительный, кратковременный]}` — замеры для этой модели или `{}`.
+        /// JSON mapping modes to measured sustained and short-term power, or {}.
         #[qproperty(QString, mode_limits)]
         type Controller = super::ControllerRust;
 
@@ -121,19 +122,19 @@ pub mod qobject {
         #[qinvokable]
         fn request_fn_lock(self: Pin<&mut Controller>, enabled: bool);
 
-        /// Сменить язык интерфейса (`ru`, `en`, `zh`) и запомнить выбор.
+        /// Apply and save the interface language.
         #[qinvokable]
         fn change_language(self: Pin<&mut Controller>, language: &QString);
 
-        /// Начать принимать запросы от повторных запусков интерфейса.
+        /// Start handling requests from subsequent launches.
         #[qinvokable]
         fn listen_instances(self: Pin<&mut Controller>);
 
-        /// Перечитывать состояние сразу по событиям ACPI (питание, клавиши).
+        /// Refresh on ACPI events such as AC changes and hotkeys.
         #[qinvokable]
         fn listen_events(self: Pin<&mut Controller>);
 
-        /// Повторный запуск попросил показать окно.
+        /// Another instance requested that the window be shown.
         #[qsignal]
         fn show_requested(self: Pin<&mut Controller>);
     }
@@ -176,6 +177,7 @@ pub struct ControllerRust {
     battery_status: QString,
     ac_online: i32,
     language: QString,
+    system_language: QString,
     settings_failed: bool,
     sys_vendor: QString,
     sys_product: QString,
@@ -225,6 +227,7 @@ impl Default for ControllerRust {
             battery_status: QString::default(),
             ac_online: -1,
             language: QString::from(load_language()),
+            system_language: QString::from(system_language()),
             settings_failed: false,
             sys_vendor: QString::default(),
             sys_product: QString::default(),
@@ -239,16 +242,43 @@ impl Default for ControllerRust {
     }
 }
 
-/// Приводит сохранённый код языка к одному из поддерживаемых.
+/// Map POSIX locale names and language tags to supported UI languages.
+fn locale_language(locale: &str) -> &'static str {
+    match locale.split(['_', '-', '.', '@']).next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "ru" => "ru",
+        "zh" => "zh",
+        _ => "en",
+    }
+}
+
+// Use the message locale rather than the date or number format. Keep the
+// resolved value separate so "auto" follows locale changes on the next launch.
+fn system_language() -> &'static str {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    if !matches!(locale.as_str(), "C" | "POSIX") {
+        if let Ok(preferred) = std::env::var("LANGUAGE") {
+            if let Some(first) = preferred.split(':').find(|code| !code.is_empty()) {
+                return locale_language(first);
+            }
+        }
+    }
+    locale_language(&locale)
+}
+
 fn normalize_language(code: Option<&str>) -> &'static str {
     match code {
         Some("en") => "en",
         Some("zh") => "zh",
-        _ => "ru",
+        Some("ru") => "ru",
+        _ => "auto",
     }
 }
 
-/// Файл настроек интерфейса: `$XDG_CONFIG_HOME/openrevo/gui.json`.
+/// User settings in $XDG_CONFIG_HOME/openrevo/gui.json.
 fn settings_path() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -270,15 +300,14 @@ fn load_language() -> &'static str {
     normalize_language(settings.as_ref().and_then(|v| v.get("language")?.as_str()))
 }
 
-// Повреждённый файл оставляем для восстановления. При нехватке места
-// или сбое записи старые настройки должны остаться целыми.
+// Preserve corrupt files for recovery. Replace valid settings only after a successful write.
 fn save_language(path: &std::path::Path, language: &str) -> io::Result<()> {
     let mut settings = read_settings(path)?;
     let obj = settings
         .as_object_mut()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "gui.json: ожидался объект"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "gui.json: expected a JSON object"))?;
     obj.insert("language".into(), serde_json::json!(language));
-    let parent = path.parent().ok_or_else(|| io::Error::other("нет каталога настроек"))?;
+    let parent = path.parent().ok_or_else(|| io::Error::other("missing configuration directory"))?;
     fs::create_dir_all(parent)?;
     let tmp = parent.join(format!(".gui-{}.tmp", std::process::id()));
     let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
@@ -306,16 +335,15 @@ struct PowerSupply {
     capacity: Option<i32>,
     status: Option<String>,
     ac: Option<bool>,
-    /// Вт, со знаком: + заряд, − разряд.
+    /// Watts, positive while charging and negative while discharging.
     power: Option<f64>,
     energy: Option<f64>,
     energy_full: Option<f64>,
     energy_design: Option<f64>,
 }
 
-/// Батарея и сетевое питание из `/sys/class/power_supply` (root не нужен).
-/// Батарея этого ноутбука отдаёт заряд в мкА·ч, поэтому энергия считается
-/// через паспортное напряжение, если `energy_*` нет.
+/// Read battery and AC status from /sys/class/power_supply without root. If only charge in µAh is
+/// available, estimate energy using design voltage.
 fn power_supply() -> PowerSupply {
     let mut ps = PowerSupply::default();
     let read = |p: std::path::PathBuf| fs::read_to_string(p).ok().map(|s| s.trim().to_string());
@@ -355,7 +383,7 @@ fn power_supply() -> PowerSupply {
     ps
 }
 
-/// Средняя текущая частота ядер, МГц.
+/// Current average frequency across cores in MHz.
 fn cpu_freq_mhz() -> Option<i32> {
     let (mut sum, mut n) = (0u64, 0u64);
     for e in fs::read_dir("/sys/devices/system/cpu").ok()?.flatten() {
@@ -368,7 +396,7 @@ fn cpu_freq_mhz() -> Option<i32> {
     (n > 0).then(|| (sum / n / 1000) as i32)
 }
 
-/// Температура CPU (`k10temp`, Tctl), °C.
+/// CPU temperature from k10temp (Tctl) in °C.
 fn cpu_temp_c() -> Option<i32> {
     for e in fs::read_dir("/sys/class/hwmon").ok()?.flatten() {
         let dir = e.path();
@@ -397,7 +425,7 @@ impl qobject::Controller {
             .set_battery_energy_design(ps.energy_design.unwrap_or(-1.0));
     }
 
-    /// Результат команды: ошибка демона показывается отдельно, состояние перечитывается.
+    /// Show command errors separately and refresh state after failure.
     fn apply_action(mut self: Pin<&mut Self>, result: Result<Status, IpcError>) {
         match result {
             Err(IpcError::Daemon(e)) => {
@@ -458,7 +486,7 @@ impl qobject::Controller {
         self.as_mut().set_full_voltage_mv(v.map_or(-1, |v| i32::from(v.full_mv)));
         self.as_mut().set_voltage_derating(v.map_or(0, |v| i32::from(v.derating_per_cell())));
         self.as_mut().set_cpu_power(s.cpu_power_w.unwrap_or(-1.0));
-        // Без k10temp — температура, по которой EC крутит вентиляторы.
+        // Fall back to the temperature used by the EC for fan control.
         if *self.cpu_temp() < 0 {
             let t = s.ec_cpu_temp.map_or(-1, i32::from);
             self.as_mut().set_cpu_temp(t);
@@ -539,16 +567,16 @@ impl qobject::Controller {
     pub fn change_language(mut self: Pin<&mut Self>, language: &QString) {
         let code = language.to_string();
         let code = match code.as_str() {
-            "ru" | "en" | "zh" => code.as_str(),
+            "auto" | "ru" | "en" | "zh" => code.as_str(),
             _ => return,
         };
         self.as_mut().set_language(QString::from(code));
         let result = settings_path()
-            .ok_or_else(|| io::Error::other("не задан каталог настроек"))
+            .ok_or_else(|| io::Error::other("configuration directory not set"))
             .and_then(|path| save_language(&path, code));
         self.as_mut().set_settings_failed(result.is_err());
         if let Err(e) = result {
-            eprintln!("Не удалось сохранить язык интерфейса: {e}");
+            eprintln!("Could not save interface language: {e}");
         }
     }
 
@@ -562,7 +590,7 @@ impl qobject::Controller {
     pub fn listen_events(self: Pin<&mut Self>) {
         let thread = self.qt_thread();
         std::thread::spawn(move || {
-            // Без событий интерфейс просто живёт на опросе по таймеру.
+            // Keep polling on a timer if ACPI events are unavailable.
             let Ok(listener) = acpi_events::Listener::open() else { return };
             while let Ok(events) = listener.next() {
                 let relevant = events
@@ -592,6 +620,8 @@ mod tests {
         save_language(&path, "zh").unwrap();
         assert_eq!(read_settings(&path).unwrap(), serde_json::json!({"language":"zh","other":42}));
 
+        save_language(&path, "auto").unwrap();
+        assert_eq!(read_settings(&path).unwrap()["language"], "auto");
         for invalid in ["[]", "{"] {
             fs::write(&path, invalid).unwrap();
             assert!(save_language(&path, "ru").is_err());
@@ -605,7 +635,18 @@ mod tests {
         assert_eq!(normalize_language(Some("ru")), "ru");
         assert_eq!(normalize_language(Some("en")), "en");
         assert_eq!(normalize_language(Some("zh")), "zh");
-        assert_eq!(normalize_language(Some("de")), "ru");
-        assert_eq!(normalize_language(None), "ru");
+        assert_eq!(normalize_language(Some("de")), "auto");
+        assert_eq!(normalize_language(None), "auto");
+        assert_eq!(normalize_language(Some("auto")), "auto");
+    }
+
+    #[test]
+    fn resolves_system_locale_and_defaults_to_english() {
+        for (locale, expected) in [
+            ("ru_RU.UTF-8", "ru"), ("ru", "ru"), ("zh_CN", "zh"), ("zh-Hans-CN", "zh"),
+            ("en_US", "en"), ("de_DE.UTF-8", "en"), ("C", "en"), ("", "en"),
+        ] {
+            assert_eq!(super::locale_language(locale), expected, "{locale}");
+        }
     }
 }

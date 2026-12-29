@@ -1,36 +1,33 @@
-//! Значения прошивки: режимы производительности и профили заряда.
+//! Firmware performance modes and charge profiles.
 //!
-//! Режим живёт в регистре EC `0x0751`. tuxedo_io пишет его через
-//! `uw_set_performance_profile_v1`: сбрасывает биты `0xb0` и ставит `0xa0`,
-//! `0x00` или `0x10`. Профиль заряда — биты 4–5 регистра `0x07A6`, его
-//! tuxedo_keyboard отдаёт в sysfs (`charging_profile`). См. docs/HARDWARE.md.
+//! tuxedo_io calls uw_set_performance_profile_v1 to clear 0xb0 in EC register 0x0751 and set 0xa0, 0x00
+//! or 0x10. tuxedo_keyboard exposes bits 4–5 of 0x07A6 through charging_profile in sysfs. See
+//! docs/HARDWARE.md.
 
 use serde::{Deserialize, Serialize};
 
-/// Биты режима в `0x0751`; остальные (например, `0x40` — «вентиляторы на
-/// максимум») к режиму не относятся.
+/// Mode mask in 0x0751. Preserve unrelated bits such as 0x40 for maximum fan speed.
 pub const PERF_MODE_MASK: u8 = 0xb0;
 
-/// «Вентиляторы на максимум» в `0x0751`: EC крутит оба на 200/200 и не
-/// смотрит на температуру. Смена режима бит не трогает, загрузка tuxedo_io
-/// обнуляет весь регистр.
+/// With this bit set, both fans run at 200/200 regardless of temperature. Mode changes preserve it.
+/// Loading tuxedo_io clears the entire register.
 pub const FAN_MAX_BIT: u8 = 0x40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PerfMode {
-    /// «Офис» в ControlCenter: PL1 25 Вт на WUJIE 15X.
+    /// ControlCenter Office mode, PL1 25 W on WUJIE 15X.
     Office,
-    /// «Баланс»: 45 Вт.
+    /// Balanced, 45 W.
     Balanced,
-    /// «Турбо»: 65 Вт.
+    /// Turbo, 65 W.
     Turbo,
 }
 
 impl PerfMode {
     pub const ALL: [PerfMode; 3] = [PerfMode::Office, PerfMode::Balanced, PerfMode::Turbo];
 
-    /// Аргумент `W_UW_PERF_PROF` (`enum uw_perf_profiles_v1`).
+    /// W_UW_PERF_PROF argument (enum uw_perf_profiles_v1).
     pub fn ioctl_value(self) -> i32 {
         match self {
             PerfMode::Office => 1,
@@ -39,7 +36,7 @@ impl PerfMode {
         }
     }
 
-    /// Значение `0x0751`, которое ставит tuxedo_io (только биты режима).
+    /// Mode bits written to 0x0751 by tuxedo_io.
     pub fn ec_bits(self) -> u8 {
         match self {
             PerfMode::Office => 0xa0,
@@ -48,7 +45,7 @@ impl PerfMode {
         }
     }
 
-    /// Режим по сырому `0x0751` (`R_UW_MODE`).
+    /// Decode the raw 0x0751 value (R_UW_MODE).
     pub fn from_raw(raw: u8) -> Option<Self> {
         let bits = raw & PERF_MODE_MASK;
         Self::ALL.into_iter().find(|m| m.ec_bits() == bits)
@@ -72,15 +69,15 @@ impl PerfMode {
     }
 }
 
-/// Профиль заряда в терминах tuxedo_keyboard.
+/// Charge profiles exposed by tuxedo_keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChargeProfile {
-    /// Полный заряд.
+    /// Full charge.
     #[default]
     HighCapacity,
     Balanced,
-    /// Ноутбук почти всегда на зарядке.
+    /// Mostly plugged in.
     Stationary,
 }
 
@@ -88,7 +85,7 @@ impl ChargeProfile {
     pub const ALL: [ChargeProfile; 3] =
         [ChargeProfile::HighCapacity, ChargeProfile::Balanced, ChargeProfile::Stationary];
 
-    /// Строка в `charging_profile` (sysfs).
+    /// Value of charging_profile in sysfs.
     pub fn name(self) -> &'static str {
         match self {
             ChargeProfile::HighCapacity => "high_capacity",
@@ -106,8 +103,8 @@ impl ChargeProfile {
         }
     }
 
-    /// До скольких процентов заряжать, если драйвер умеет лимит заряда: тогда
-    /// профиль — это лимит, а прошивочный профиль остаётся `high_capacity`.
+    /// When the driver supports a limit, the UI profile determines the percentage and the firmware
+    /// profile stays at high_capacity.
     pub fn limit_percent(self) -> u8 {
         match self {
             ChargeProfile::HighCapacity => CHARGE_LIMIT_MAX,
@@ -116,18 +113,18 @@ impl ChargeProfile {
         }
     }
 
-    /// Профиль по лимиту; `None` — лимит задан вручную (`openrevo limit`).
+    /// Map a limit to a profile. None indicates a custom limit.
     pub fn from_limit(percent: u8) -> Option<Self> {
         Self::ALL.into_iter().find(|p| p.limit_percent() == percent)
     }
 }
 
-/// Лимит заряда, % (`0x07B9`). 100 — без лимита.
+/// Charge limit in 0x07B9. 100 disables the limit.
 pub const CHARGE_LIMIT_MIN: u8 = 40;
 pub const CHARGE_LIMIT_MAX: u8 = 100;
 
-/// Лимит заряда и соблюдает ли его EC (`0x0742` бит 2). Без обхода из
-/// патча 0003 EC лимит не соблюдает, сколько ни пиши в `0x07B9`.
+/// The EC enforces the limit only when bit 2 of 0x0742 is set. Writing 0x07B9 alone may require the
+/// workaround in patch 0003.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChargeLimit {
     pub percent: u8,
@@ -135,13 +132,12 @@ pub struct ChargeLimit {
 }
 
 impl ChargeLimit {
-    /// Ограничивает ли лимит заряд на самом деле.
+    /// Whether the EC enforces this limit.
     pub fn effective(self) -> bool {
         self.active && self.percent < CHARGE_LIMIT_MAX
     }
 
-    /// До скольких процентов батарея зарядится на самом деле: 100, если EC
-    /// лимит не соблюдает или он не задан (0 на заводе).
+    /// Effective charging target. Use 100 for inactive or unset limits (factory value 0).
     pub fn effective_percent(self) -> u8 {
         if self.effective() && self.percent > 0 {
             self.percent
@@ -151,35 +147,34 @@ impl ChargeLimit {
     }
 }
 
-/// До какого напряжения EC заряжает батарею. EC снижает его на «износ»
-/// ступенями 50–250 мВ на банку (см. docs/RESEARCH.md).
+/// EC charge target. Firmware reduces it by 50–250 mV per cell based on wear (docs/RESEARCH.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChargeVoltage {
-    /// Цель EC, мВ.
+    /// EC target in mV.
     pub charge_mv: u16,
-    /// Полное напряжение, которое просит батарея, мВ.
+    /// Full voltage requested by the battery in mV.
     pub full_mv: u16,
     pub cells: u8,
 }
 
 impl ChargeVoltage {
-    /// Снижение на банку, мВ.
+    /// Reduction per cell in mV.
     pub fn derating_per_cell(self) -> u16 {
         (self.full_mv - self.charge_mv) / u16::from(self.cells.max(1))
     }
 }
 
-/// Подсветка клавиатуры (`/sys/class/leds/*:kbd_backlight`).
+/// Keyboard backlight (/sys/class/leds/*:kbd_backlight).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KbdBacklight {
-    /// 0 — выключена.
+    /// Zero means off.
     pub brightness: u8,
     pub max_brightness: u8,
-    /// Цвет, если подсветка RGB; `None` — одноцветная.
+    /// RGB color or None for single-color devices.
     pub color: Option<[u8; 3]>,
 }
 
-/// Готовые цвета подсветки: название и RGB.
+/// Preset backlight colors by name and RGB value.
 pub const KBD_COLORS: [(&str, [u8; 3]); 8] = [
     ("white", [255, 255, 255]),
     ("red", [255, 0, 0]),
@@ -191,7 +186,7 @@ pub const KBD_COLORS: [(&str, [u8; 3]); 8] = [
     ("purple", [160, 0, 255]),
 ];
 
-/// Цвет по названию из [`KBD_COLORS`] или `RRGGBB` / `#RRGGBB`.
+/// Parse a name from [`KBD_COLORS`], RRGGBB or #RRGGBB.
 pub fn parse_kbd_color(s: &str) -> Option<[u8; 3]> {
     if let Some((_, c)) = KBD_COLORS.iter().find(|(n, _)| *n == s) {
         return Some(*c);
@@ -213,9 +208,9 @@ mod tests {
         assert_eq!(PerfMode::from_raw(0x00), Some(PerfMode::Balanced));
         assert_eq!(PerfMode::from_raw(0xa0), Some(PerfMode::Office));
         assert_eq!(PerfMode::from_raw(0x10), Some(PerfMode::Turbo));
-        // «Вентиляторы на максимум» не меняет режим.
+        // Maximum fan speed must not change the mode.
         assert_eq!(PerfMode::from_raw(0x50), Some(PerfMode::Turbo));
-        // Биты 0x80 без 0x20 tuxedo_io не ставит.
+        // tuxedo_io never sets 0x80 without 0x20.
         assert_eq!(PerfMode::from_raw(0x80), None);
     }
 
@@ -247,7 +242,7 @@ mod tests {
 
     #[test]
     fn effective_limit() {
-        // Завод: 0x07B9 = 0, EC лимит не соблюдает.
+        // Factory default is 0x07B9 = 0 with no enforcement.
         assert_eq!(ChargeLimit { percent: 0, active: false }.effective_percent(), 100);
         assert_eq!(ChargeLimit { percent: 60, active: false }.effective_percent(), 100);
         assert_eq!(ChargeLimit { percent: 60, active: true }.effective_percent(), 60);

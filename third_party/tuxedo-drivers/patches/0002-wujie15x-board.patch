@@ -1,10 +1,9 @@
-Включить для MECHREVO WUJIE 15X (плата WUJIE15-GX5HRXG) то же, что для
-TUXEDO InfinityBook Pro Gen9 AMD (GXxHRXx): три режима производительности
-(uniwill_profile_v1_three_profs), «custom profile mode», USB powershare и
-автозагрузку от сети. Это одна и та же платформа TongFang, но в DMI у
-MECHREVO своё имя платы, а драйвер сравнивает его целиком (dmi_match).
+Enable three performance profiles (uniwill_profile_v1_three_profs), custom
+profile mode, USB PowerShare and AC boot on MECHREVO WUJIE 15X (WUJIE15-GX5HRXG).
+It shares a TongFang platform with TUXEDO InfinityBook Pro Gen9 AMD (GXxHRXx).
+The driver uses dmi_match on the exact board name, which differs on MECHREVO.
 
-Проверено: режимы 1/2/3 дают PL1 25/45/65 Вт под stress-ng от сети.
+Measured PL1 under stress-ng on AC for modes 1/2/3 was 25/45/65 W.
 
 --- a/src/uniwill_keyboard.h
 +++ b/src/uniwill_keyboard.h

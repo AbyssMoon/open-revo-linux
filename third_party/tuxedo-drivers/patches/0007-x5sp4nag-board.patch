@@ -1,5 +1,5 @@
-Для MECHREVO WUJIE 15X PRO достаточно точного совпадения производителя и
-платы. Открываем три режима без включения особенностей EC обычной 15X.
+An exact vendor and board match enables all three modes on the MECHREVO
+WUJIE 15X PRO without applying EC quirks specific to the regular 15X.
 
 --- a/src/tuxedo_io/tuxedo_io.c
 +++ b/src/tuxedo_io/tuxedo_io.c

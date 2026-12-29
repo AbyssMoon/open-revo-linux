@@ -1,12 +1,10 @@
 #!/bin/bash
-# Запуск Open Revo прямо из этой папки, без установки в систему.
+# Run Open Revo directly from this directory.
 #
-#   ./run.sh           — настоящий режим: демон от root (sudo) + интерфейс
-#   ./run.sh --mock    — эмуляция прошивки, без root (проверить интерфейс)
-#   ./run.sh probe     — только прочитать состояние драйвера (sudo, без записи)
+#   ./run.sh launches the daemon via sudo and starts the GUI. Use --mock for unprivileged emulation or
+#   probe for a read-only driver check via sudo.
 #
-# После закрытия окна демон останавливается, а модули драйвера выгружаются,
-# если их загружал этот скрипт.
+# On exit, stop the daemon and unload modules loaded by this script.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -19,7 +17,7 @@ export QT_PLUGIN_PATH="$HERE/plugins"
 export QML_IMPORT_PATH="$HERE/qml"
 export QML2_IMPORT_PATH="$HERE/qml"
 
-# Порядок загрузки; выгружаются в обратном.
+# Load order. Unload in reverse.
 MODULES=(tuxedo_compatibility_check tuxedo_keyboard uniwill_wmi tuxedo_io)
 LOADED_MODULES=""
 DPID=""
@@ -27,7 +25,7 @@ DPID=""
 cleanup() {
     trap - EXIT HUP INT TERM
     if [ -n "$DPID" ]; then
-        # Сигнал процессу sudo до демона не доходит — останавливаем сам демон.
+        # Signal the daemon directly because sudo does not forward the signal.
         sudo pkill -TERM -f -- "bin/openrevod.* --socket $SOCK" 2>/dev/null
         wait "$DPID" 2>/dev/null
         sudo rm -f "$SOCK"
@@ -36,17 +34,17 @@ cleanup() {
         for ((i = ${#MODULES[@]} - 1; i >= 0; i--)); do
             sudo rmmod "${MODULES[$i]}" 2>/dev/null
         done
-        echo "Модули драйвера выгружены."
+        echo "Driver modules unloaded."
     fi
 }
 
 ensure_driver() {
     [ -e /dev/tuxedo_io ] && return 0
-    # Драйвер уже есть в системе (пакет) — просто загрузить.
+    # Prefer installed driver modules.
     if modinfo tuxedo_io >/dev/null 2>&1; then
         sudo modprobe -a tuxedo_keyboard uniwill_wmi tuxedo_io && sleep 1 && return 0
     fi
-    # Модули, собранные в этой папке (./build-driver.sh).
+    # Local modules built with ./build-driver.sh.
     local b="$HERE/driver/build"
     if [ -f "$b/tuxedo_io/tuxedo_io.ko" ]; then
         sudo modprobe -a led_class_multicolor sparse_keymap 2>/dev/null
@@ -56,27 +54,27 @@ ensure_driver() {
             sudo insmod "$b/tuxedo_io/tuxedo_io.ko" &&
             LOADED_MODULES=1 && sleep 1 && return 0
     fi
-    echo "Нет /dev/tuxedo_io: драйвер не найден." >&2
-    echo "Соберите его в этой папке: ./build-driver.sh (см. README.txt)" >&2
-    echo "или проверьте интерфейс в эмуляции: ./run.sh --mock" >&2
+    echo "/dev/tuxedo_io is missing. Driver not found." >&2
+    echo "Build it here with ./build-driver.sh (see README.txt)" >&2
+    echo "or try the simulated interface with ./run.sh --mock" >&2
     return 1
 }
 
 start_daemon() {
-    # $@ — команда демона; стартует в фоне.
+    # Run the supplied daemon command in the background.
     "$@" --socket "$SOCK" --state "$HERE/state/state.json" </dev/null >"$LOG" 2>&1 &
     DPID=$!
     for _ in $(seq 50); do
         [ -S "$SOCK" ] && return 0
         if [ ! -d "/proc/$DPID" ]; then
-            echo "Демон завершился с ошибкой:" >&2
+            echo "Daemon exited with an error" >&2
             cat "$LOG" >&2
             DPID=""
             return 1
         fi
         sleep 0.1
     done
-    echo "Демон не открыл сокет за 5 секунд, лог: $LOG" >&2
+    echo "Daemon did not open its socket within 5 seconds. See $LOG" >&2
     return 1
 }
 
@@ -87,7 +85,7 @@ case "$MODE" in
     --mock)
         SOCK="${XDG_RUNTIME_DIR:-/tmp}/openrevo-mock.sock"
         trap cleanup EXIT HUP INT TERM
-        # В эмуляции root не нужен — подменяем sudo на прямой запуск.
+        # Mock mode runs directly without sudo.
         sudo() { "$@"; }
         start_daemon "$HERE/bin/openrevod" --mock || exit 1
         ;;
@@ -99,12 +97,12 @@ case "$MODE" in
         exit
         ;;
     "")
-        echo "Нужны права root для демона."
+        echo "The daemon requires root privileges."
         sudo -v || exit 1
         trap cleanup EXIT HUP INT TERM
         ensure_driver || exit 1
         start_daemon sudo "$HERE/bin/openrevod" || exit 1
-        echo "Демон запущен, лог: $LOG"
+        echo "Daemon started. Log: $LOG"
         ;;
     *)
         sed -n '2,9p' "$0"
@@ -112,5 +110,5 @@ case "$MODE" in
         ;;
 esac
 
-# Остальные аргументы передаются интерфейсу (например, --page N).
+# Forward remaining arguments to the GUI (for example --page N).
 OPENREVO_SOCKET="$SOCK" "$HERE/bin/openrevo-gui" "$@"

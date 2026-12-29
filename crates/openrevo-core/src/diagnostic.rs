@@ -1,5 +1,4 @@
-//! Стабильный код и параметры для клиентов. Русский текст остаётся в журнале,
-//! CLI и интерфейсе, если перевод недоступен.
+//! Stable code and arguments for clients. English text for logs, CLI and GUI fallback.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

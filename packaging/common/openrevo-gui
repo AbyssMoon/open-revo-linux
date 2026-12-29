@@ -1,5 +1,5 @@
 #!/bin/sh
-# Интерфейс со встроенным Qt из /opt/openrevo.
+# Launch the interface with Qt bundled in /opt/openrevo.
 D=/opt/openrevo
 export LD_LIBRARY_PATH="$D/lib"
 export QT_PLUGIN_PATH="$D/plugins"

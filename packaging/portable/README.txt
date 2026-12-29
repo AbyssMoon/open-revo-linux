@@ -1,44 +1,44 @@
-Open Revo — переносная сборка
+Open Revo portable build
 ==============================
 
-Режимы производительности и профиль заряда ноутбуков MECHREVO (Uniwill /
-TongFang) без установки в систему. Qt 6 встроен.
+Performance modes and battery charging for MECHREVO laptops (Uniwill /
+TongFang). Includes Qt 6 and runs without installation.
 
-1. Собрать драйвер под своё ядро (один раз после каждого обновления ядра).
-   Нужны заголовки ядра и компилятор:
+1. Build the driver for your kernel. Repeat after each kernel update.
+   Install kernel headers and a compiler first.
      Fedora:  sudo dnf install kernel-devel gcc make
      Ubuntu:  sudo apt install linux-headers-$(uname -r) build-essential
 
      ./build-driver.sh
 
-   Если запрошен gcc-15, установите этот компилятор и повторите сборку.
-   Системный GCC менять не нужно.
+   If the build requires gcc-15, install that compiler and try again.
+   You can keep your default GCC version.
 
-2. Проверить, что драйвер видит ноутбук (только чтение):
+2. Check driver support for your laptop (read-only).
 
      ./run.sh probe
 
-   3 означает, что драйвер разрешил выбор режима. 0 — выбор недоступен.
-   На MECHREVO WUJIE 15X (WUJIE15-GX5HRXG) и 15X PRO (WUJIE Series-X5SP4NAG)
-   все три режима доступны независимо от версии BIOS и EC. На 15X PRO замеры
-   мощности от сети и от батареи сделаны на BIOS N.1.10MRO07 с EC 1.3.
-   На KUANGSHI (X6xx57TW, BIOS N.1.15MRO07) доступны все три режима
-   и штатные профили заряда high_capacity, balanced и stationary.
-   На 15X PRO и KUANGSHI лимит заряда в процентах недоступен.
+   A mode count of 3 enables mode switching. A count of 0 disables it.
+   MECHREVO WUJIE 15X (WUJIE15-GX5HRXG) and 15X PRO (WUJIE Series-X5SP4NAG)
+   support all three modes on any BIOS and EC version. Power measurements
+   on the 15X PRO used BIOS N.1.10MRO07 and EC 1.3 on AC and battery.
+   KUANGSHI (X6xx57TW, BIOS N.1.15MRO07) supports all three modes
+   and the high_capacity, balanced and stationary firmware profiles.
+   The 15X PRO and KUANGSHI do not support percentage limits.
 
-3. Запуск: демон от root (sudo) + окно; выход — через меню в трее.
+3. Run the daemon as root (sudo) and open the GUI. Quit via the tray menu.
 
      ./run.sh
 
-   Без ноутбука MECHREVO — эмуляция, root не нужен:
+   To emulate a laptop without root privileges, run
 
      ./run.sh --mock
 
-С включённым Secure Boot самосборные модули не загрузятся («Key was rejected
-by service»): поставьте пакет (.rpm/.deb — DKMS подпишет модули) или
-подпишите их своим ключом MOK.
+With Secure Boot enabled, unsigned modules fail to load (Key was rejected
+by service). Install the RPM or DEB for DKMS signing or sign the modules
+with your own enrolled MOK.
 
-Если в системе уже стоит драйвер tuxedo-drivers без патчей для MECHREVO,
-удалите его: run.sh загрузит его вместо собранного здесь.
+Remove any existing tuxedo-drivers installation without MECHREVO patches.
+Otherwise run.sh will load that driver instead of the local build.
 
-Лог демона: state/daemon.log. Сайт: https://github.com/AbyssMoon/open-revo-linux
+Daemon log: state/daemon.log. Project: https://github.com/AbyssMoon/open-revo-linux

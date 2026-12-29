@@ -1,9 +1,7 @@
-# Собирается из готовой переносной сборки: scripts/make-rpm.sh передаёт пути
-# через --define (bundle, pkgsrc, drvsrc, icon, licfile) и версии (or_version, drv_version).
+# scripts/make-rpm.sh supplies the portable bundle, packaging paths and versions via --define.
 
-# Qt и ICU лежат внутри /opt/openrevo: не объявлять их как Provides и не
-# требовать системные libQt6*. Остальные зависимости (libGL, xcb, wayland…)
-# rpmbuild находит сам.
+# Qt and ICU are private to /opt/openrevo. Exclude their provides and system Qt requirements. Let rpmbuild
+# detect other dependencies such as libGL, xcb and Wayland.
 %global __provides_exclude_from ^/opt/openrevo/.*$
 %global __requires_exclude ^lib(Qt6|icu).*$
 %global debug_package %{nil}
@@ -89,6 +87,10 @@ fi
 %dir %{_sharedstatedir}/openrevo
 
 %changelog
+* Tue Dec 29 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.6.0-1
+- Follow the system language by default and preserve explicit language choices
+- Use English for CLI output, daemon logs, diagnostics and installation scripts
+
 * Tue Dec 29 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.5.0-1
 - Переключение между русским, английским и упрощённым китайским в окне и трее
 - Структурированные сообщения об ошибках между демоном и клиентами

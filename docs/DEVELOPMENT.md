@@ -62,8 +62,12 @@ cargo test --workspace
 задайте `LRELEASE=/путь/к/lrelease`. Cargo собирает каталоги из
 `crates/openrevo-gui/i18n/qml_{ru,en,zh}.ts` и встраивает их в GUI.
 Редактируйте переводы в Qt Linguist. Для новой строки добавьте одинаковый
-`message id` и русский `source` во все три файла. Оставляйте `name` контекста
+`message id` и английский `source` во все три файла. Оставляйте `name` контекста
 пустым для поиска по ID. Проверка — `python3 scripts/check-translations.py`.
+
+В `gui.json` хранится выбор `auto`, `en`, `ru` или `zh`. В режиме `auto` при запуске
+используется язык сообщений окружения. Если перевода нет, включается английский.
+Выбор конкретного языка из 0.5.0 сохраняется.
 
 GUI, CLI и openrevod обновляются вместе. При добавлении ошибки задайте
 стабильный код `err.*` и аргументы в порядке `%1`, `%2` и т. д. в `Diagnostic`.
@@ -126,7 +130,7 @@ QT_QPA_PLATFORM=offscreen ./target/debug/openrevo-gui --page 1 --screenshot out.
 
 ```json
 {"result": "ok", "status": {
-  "backend": "tuxedo_io (3 режима)", "perf_mode_raw": 0, "perf_mode_saved": "balanced",
+  "backend": "tuxedo_io (3 modes)", "perf_mode_raw": 0, "perf_mode_saved": "balanced",
   "profiles_available": 3, "charge_profile": "stationary",
   "charge_limit": {"percent": 60, "active": true}, "fn_lock": false,
   "fan1_pct": 25, "fan2_pct": 0, "fan_max": false,
@@ -135,7 +139,8 @@ QT_QPA_PLATFORM=offscreen ./target/debug/openrevo-gui --page 1 --screenshot out.
   "charge_voltage": {"charge_mv": 16800, "full_mv": 17800, "cells": 4},
   "ec_cpu_temp": 43, "cpu_power_w": 3.1, "errors": [],
   "sysinfo": {"vendor": "MECHREVO", "product": "WUJIE15XA", "board": "WUJIE15-GX5HRXG", …}}}
-{"result": "error", "message": "режим «turbo» не включился: EC сообщает 0x00"}
+{"result": "error", "diagnostic": {"code": "err.mode_not_applied",
+  "message": "could not activate mode 'turbo', EC reports 0x00", "args": ["turbo", "00"]}}
 ```
 
 - При `charge_limit: null` на KUANGSHI `set_charge_profile` выбирает штатный профиль

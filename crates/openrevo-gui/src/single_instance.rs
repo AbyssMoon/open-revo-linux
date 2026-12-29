@@ -1,29 +1,28 @@
-//! Один экземпляр интерфейса на пользователя.
+//! One desktop instance per user.
 //!
-//! Первый экземпляр слушает сокет в `$XDG_RUNTIME_DIR`; повторный запуск
-//! (ярлык в меню, когда интерфейс уже висит в трее) просит его показать окно
-//! и завершается.
+//! The first instance listens under $XDG_RUNTIME_DIR. Subsequent launches ask it to show the window and
+//! exit.
 
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// Слушающий сокет первого экземпляра, пока его не забрал `listen`.
+/// Listening socket until listen takes ownership.
 static LISTENER: Mutex<Option<UnixListener>> = Mutex::new(None);
-/// Путь к сокету, если он наш (удаляется при выходе).
+/// Path to remove on exit if we own the socket.
 static OWNED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 pub enum Instance {
-    /// Это первый экземпляр — запускаемся.
+    /// This instance owns the socket.
     Primary,
-    /// Уже запущен другой экземпляр; если просили, ему отправлен `show`.
+    /// Another instance is running. A show request was sent if needed.
     Secondary,
 }
 
-/// `show` — попросить уже запущенный экземпляр показать окно.
+/// Set show to bring the existing window to the foreground.
 pub fn acquire(show: bool) -> Instance {
-    // Без $XDG_RUNTIME_DIR (не графический сеанс) работаем без защиты.
+    // Skip single-instance enforcement without XDG_RUNTIME_DIR.
     let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") else { return Instance::Primary };
     let path = PathBuf::from(dir).join("openrevo-gui.sock");
     for _ in 0..2 {
@@ -40,7 +39,7 @@ pub fn acquire(show: bool) -> Instance {
                     }
                     return Instance::Secondary;
                 }
-                // Сокет остался от упавшего экземпляра.
+                // Stale socket left by a crashed process.
                 Err(_) => {
                     let _ = std::fs::remove_file(&path);
                 }
@@ -51,7 +50,7 @@ pub fn acquire(show: bool) -> Instance {
     Instance::Primary
 }
 
-/// Ждать запросов от повторных запусков; `on_show` вызывается в фоновом потоке.
+/// Wait for subsequent launches. The callback runs on a background thread.
 pub fn listen(on_show: impl Fn() + Send + 'static) {
     let Some(listener) = LISTENER.lock().unwrap().take() else { return };
     std::thread::spawn(move || {
@@ -65,7 +64,7 @@ pub fn listen(on_show: impl Fn() + Send + 'static) {
     });
 }
 
-/// Удалить свой сокет при выходе.
+/// Remove our socket on exit.
 pub fn release() {
     if let Some(path) = OWNED.lock().unwrap().take() {
         let _ = std::fs::remove_file(path);

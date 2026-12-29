@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 
-// Плитка-переключатель: картинка, подпись и (необязательно) строка под ней.
+// Selectable tile with an image, label and optional subtitle.
 AbstractButton {
     id: tile
 

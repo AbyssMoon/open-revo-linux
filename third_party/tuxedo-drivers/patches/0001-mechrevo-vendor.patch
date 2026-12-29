@@ -1,7 +1,7 @@
-Пропустить ноутбуки MECHREVO через проверку совместимости tuxedo-drivers.
+Allow MECHREVO laptops through the tuxedo-drivers compatibility check.
 
-Без этого tuxedo_keyboard и остальные модули не загружаются на ноутбуках
-не TUXEDO. Взято из AUR-пакета mechrevo-drivers-dkms (Shiina Rikka).
+Otherwise tuxedo_keyboard and related modules refuse to load on non-TUXEDO
+machines. Adapted from the AUR package mechrevo-drivers-dkms (Shiina Rikka).
 
 diff --git a/src/tuxedo_compatibility_check/tuxedo_compatibility_check.c b/src/tuxedo_compatibility_check/tuxedo_compatibility_check.c
 --- a/src/tuxedo_compatibility_check/tuxedo_compatibility_check.c

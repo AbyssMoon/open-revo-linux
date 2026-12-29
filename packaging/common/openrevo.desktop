@@ -3,6 +3,7 @@ Type=Application
 Name=Open Revo
 Comment=Performance modes and battery charging profile for MECHREVO laptops
 Comment[ru]=Режимы производительности и профиль заряда ноутбуков MECHREVO
+Comment[zh_CN]=管理 MECHREVO 笔记本的性能模式和充电配置
 Exec=openrevo-gui
 Icon=openrevo
 Terminal=false

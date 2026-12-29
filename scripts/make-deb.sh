@@ -1,8 +1,8 @@
 #!/bin/bash
-# Собирает .deb для Ubuntu 24.04+ / Debian 13+ → dist/openrevo_<версия>_amd64.deb.
-# Root не нужен, нужен dpkg-deb. Ставить: sudo apt install ./dist/openrevo_*.deb
+# Build a DEB for Ubuntu 24.04+ and Debian 13+ with dpkg-deb. Install with sudo apt install
+# ./dist/openrevo_*.deb.
 #
-#   --no-build   взять уже собранную dist/openrevo-portable
+#   --no-build reuses dist/openrevo-portable.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,7 +12,7 @@ TD="$ROOT/third_party/tuxedo-drivers"
 PKG="$ROOT/build/deb/openrevo"
 
 [ "${1:-}" = --no-build ] || "$ROOT/scripts/make-portable.sh" --no-archive
-[ -x "$BUNDLE/bin/openrevo-gui" ] || { echo "нет $BUNDLE — запустите без --no-build" >&2; exit 1; }
+[ -x "$BUNDLE/bin/openrevo-gui" ] || { echo "Missing $BUNDLE. Run without --no-build" >&2; exit 1; }
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)"
 DRV_VER="$(cat "$TD/VERSION")"
@@ -55,5 +55,5 @@ DEB="$ROOT/dist/openrevo_${VERSION}_amd64.deb"
 rm -f "$ROOT"/dist/openrevo_*.deb
 dpkg-deb --root-owner-group -Zxz --build "$PKG" "$DEB"
 echo
-echo "Готово: $DEB ($(du -h "$DEB" | cut -f1))"
-echo "Установка: sudo apt install $DEB"
+echo "Built $DEB ($(du -h "$DEB" | cut -f1))"
+echo "Install with sudo apt install $DEB"

@@ -1,8 +1,10 @@
 # Open Revo Linux 版
 
-[Русский](README.md) · [English](README.en.md) · **简体中文**
+[Русский](README.ru.md) · [English](README.md) · **简体中文**
 
-Open Revo 用于控制基于 Uniwill / TongFang 平台的 MECHREVO 笔记本的性能模式、电池充电和键盘设置。在 Windows 下，这些功能由厂商的 ControlCenter 提供。项目包含一个带托盘菜单的 Qt 6 桌面应用、一个命令行客户端和一个系统守护进程。界面可在“系统”页切换为俄文、英文或中文，选择会被记住；命令行输出和守护进程日志仍为俄文。下列命令在任何桌面语言下都可使用。
+Open Revo 用于控制基于 Uniwill / TongFang 平台的 MECHREVO 笔记本的性能模式、电池充电和键盘设置。在 Windows 下，这些功能由厂商的 ControlCenter 提供。项目包含一个带托盘菜单的 Qt 6 桌面应用、一个命令行客户端和一个系统守护进程。
+
+窗口和托盘菜单默认跟随系统语言。俄语和中文环境分别使用俄语和简体中文，其他语言环境使用英语。可在“系统 → 界面语言”中手动选择语言，或选择“跟随系统”恢复自动设置。更改立即生效并会被记住。命令行输出和守护进程日志始终使用英语。下列命令在任何桌面语言下都可使用。
 
 [下载最新版本](https://github.com/AbyssMoon/open-revo-linux/releases/latest) ·
 [支持的机型](#支持的机型) · [安装](#安装) ·
@@ -41,19 +43,19 @@ Open Revo 0.4.3 附带驱动 4.25.0.7，可在主板名恰为 `WUJIE Series-X5SP
 
 GUI 和 CLI 中的功耗数据来自本主板的实测，仅供参考；其他固件下可能有所不同。PRO 不支持百分比充电上限。固件充电配置是否可用取决于固件。详见[硬件说明](docs/HARDWARE.md#15x-pro)。
 
-如果启用过 0.4.0 的试验选项，请删除你在 `/etc/modprobe.d/` 下添加的 `options tuxedo_io experimental_x5sp4nag=1` 一行。重启后检查 `openrevo status` 是否报告 `3 режима`（三种模式）。
+如果启用过 0.4.0 的试验选项，请删除你在 `/etc/modprobe.d/` 下添加的 `options tuxedo_io experimental_x5sp4nag=1` 一行。重启后检查 `openrevo status` 是否报告 `3 modes`（三种模式）。
 
 ### 旷世 KUANGSHI
 
-0.4.2 版在上表列出的主板和 BIOS 上启用 `Office`、`Balanced` 和 `Turbo`。升级后请重启，并在 `openrevo status` 中确认出现 `tuxedo_io (3 режима)`。无需设置任何模块参数。
+0.4.2 版在上表列出的主板和 BIOS 上启用 `Office`、`Balanced` 和 `Turbo`。升级后请重启，并在 `openrevo status` 中确认出现 `tuxedo_io (3 modes)`。无需设置任何模块参数。
 
-在 **Батарея**（电池）标签页中选择固件配置，或运行下列命令。
+在 **电池**标签页中选择固件配置，或运行下列命令。
 
 | 固件配置 | 命令 | 典型用途 |
 |---|---|---|
-| `Полный заряд`（充满） | `openrevo charge high_capacity` | 出行前 |
-| `Баланс`（均衡） | `openrevo charge balanced` | 在电池与交流供电之间交替使用 |
-| `Всегда от сети`（始终接电源） | `openrevo charge stationary` | 通常连接电源使用 |
+| 充满 | `openrevo charge high_capacity` | 出行前 |
+| 均衡 | `openrevo charge balanced` | 在电池与交流供电之间交替使用 |
+| 始终接电源 | `openrevo charge stationary` | 通常连接电源使用 |
 
 具体充到多少由固件决定。本机型上这些配置没有经过验证的百分比对应关系。`openrevo limit` 会返回错误，并保持已选配置不变。在报告的机器上，无法通过 EC 内存窗口读取电池循环次数和充电电压。
 

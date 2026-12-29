@@ -1,4 +1,11 @@
-# Изменения
+# Changelog
+
+## 0.6.0
+
+- The app and tray menu now follow your system language on first launch. Russian and Chinese locales select Russian and Simplified Chinese. All other locales use English.
+- Choose **System → Interface language → System default** to return to automatic selection. If you picked a language in 0.5.0, the app keeps it.
+- CLI output, daemon logs, hardware diagnostics and installation scripts now use English. If you parse the output of `openrevo status` or `openrevo probe`, update your scripts to match the new labels.
+- The [English README](https://github.com/AbyssMoon/open-revo-linux/blob/v0.6.0/README.md) is now the main guide. [Русский](https://github.com/AbyssMoon/open-revo-linux/blob/v0.6.0/README.ru.md) · [简体中文](https://github.com/AbyssMoon/open-revo-linux/blob/v0.6.0/README.zh.md)
 
 ## 0.5.0
 

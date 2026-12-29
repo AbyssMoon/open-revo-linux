@@ -1,16 +1,16 @@
-Лимит заряда в процентах для MECHREVO WUJIE 15X (плата WUJIE15-GX5HRXG).
+Percentage charge limits for MECHREVO WUJIE 15X (WUJIE15-GX5HRXG).
 
-Лимит лежит в EC 0x07B9 (биты 0–6, %), бит 2 в 0x0742 — EC его соблюдает.
-EC берёт 0x07B9, только если 0x07C3 или 0x0770 равен 4 или 5, иначе — свою
-сохранённую копию (0x087F, хосту недоступна). MECHREVO оставляет её
-неинициализированной, поэтому запись в 0x07B9 игнорируется. Обход: на ~2 с
-поставить 0x07C3 = 4 — EC включит лимит и сохранит 0x07B9 как свою копию.
-Разобрано на WUJIE 14XA (EC 2.12):
+EC register 0x07B9 holds the percentage in bits 0–6. Bit 2 of 0x0742 reports
+enforcement. The EC uses 0x07B9 when 0x07C3 or 0x0770 equals 4 or 5. Otherwise
+it uses its private copy at 0x087F. MECHREVO leaves that copy uninitialized,
+so writes to 0x07B9 are ignored. Setting 0x07C3 to 4 for about two seconds
+enables enforcement and makes the EC save its own copy of 0x07B9.
+Analysis on WUJIE 14XA (EC 2.12)
 https://gist.github.com/w568w/957976b59906e0ce5d6c13ad342e1593
 
-Новые ioctl (только для платы из списка, иначе -EOPNOTSUPP):
+New ioctls for listed boards only (otherwise -EOPNOTSUPP)
 R_UW_CHARGE_LIMIT, R_UW_CHARGE_LIMIT_ACTIVE, W_UW_CHARGE_LIMIT (1–100),
-W_UW_CHARGE_LIMIT_UNLOCK (обход, ~2 с).
+W_UW_CHARGE_LIMIT_UNLOCK (workaround, about two seconds).
 
 diff --git a/src/tuxedo_io/tuxedo_io.c b/src/tuxedo_io/tuxedo_io.c
 --- a/src/tuxedo_io/tuxedo_io.c

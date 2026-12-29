@@ -1,11 +1,10 @@
-//! openrevod — системный демон (запускается от root).
+//! openrevod runs as root.
 //!
-//! * переключает режим, профиль и лимит заряда по запросам клиентов через Unix-сокет;
-//! * сохраняет выбор и восстанавливает его после загрузки (tuxedo_io при
-//!   загрузке модуля всегда ставит «баланс») и выхода из сна;
-//! * замечает, что режим сменили в обход демона (клавишей или прошивкой), и
-//!   запоминает новый;
-//! * считает потребление CPU по RAPL (счётчик доступен только root).
+//! * Handle mode, profile and charge limit requests over a Unix socket.
+//!   Restore settings after boot and resume since loading tuxedo_io selects Balanced.
+//! * Detect changes made by hotkeys or firmware and
+//!   remember the new mode.
+//! * Measure CPU power via the root-only RAPL counter.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -31,15 +30,14 @@ const WATCH_INTERVAL: Duration = Duration::from_secs(2);
 struct Saved {
     #[serde(default)]
     perf_mode: Option<PerfMode>,
-    /// Прошивочный профиль (`charging_profile`). Если драйвер умеет лимит,
-    /// профиль из интерфейса — это лимит, а здесь `high_capacity`.
+    /// Firmware charging_profile. On boards with percentage limits, keep it at high_capacity and map UI
+    /// profiles to limits.
     #[serde(default)]
     charge_profile: Option<ChargeProfile>,
-    /// Только то, что поставил пользователь: заводское значение не трогаем.
+    /// Only apply explicit user choices. Leave factory defaults alone.
     #[serde(default)]
     charge_limit: Option<u8>,
-    /// Подсветка клавиатуры: tuxedo_keyboard при загрузке её гасит. Яркость
-    /// запоминаем и ту, что поставили клавишей Fn.
+    /// tuxedo_keyboard disables the backlight on load. Also remember changes made with Fn keys.
     #[serde(default)]
     kbd_brightness: Option<u8>,
     #[serde(default)]
@@ -53,19 +51,17 @@ struct Saved {
 struct Daemon {
     backend: Box<dyn Backend>,
     profiles_available: i32,
-    /// Драйвер умеет лимит заряда (патч 0003, плата в списке).
+    /// Charge limits require patch 0003 and a listed board.
     has_limit: bool,
-    /// Вентиляторы на максимум. Не сохраняется: после перезапуска демона и
-    /// перезагрузки — снова авто, а после сна включается обратно.
+    /// Resume restores the fan override. Restarting the daemon or rebooting resets it to automatic.
     fan_max: bool,
     saved: Saved,
     state_path: PathBuf,
     sysinfo: SysInfo,
     cpu_power_w: Option<f64>,
-    /// Режим, который демон видел в EC последним, — чтобы отличить смену
-    /// клавишей от своей записи.
+    /// Last observed EC mode distinguishes hotkey events from our writes.
     last_mode: Option<PerfMode>,
-    /// То же для яркости подсветки.
+    /// Track keyboard brightness for the same reason.
     last_kbd: Option<u8>,
 }
 
@@ -76,7 +72,7 @@ impl Daemon {
         }
         let json = serde_json::to_string_pretty(&self.saved).expect("serialize");
         if let Err(e) = fs::write(&self.state_path, json) {
-            log(&format!("не удалось сохранить {}: {e}", self.state_path.display()));
+            log(&format!("failed to save {}: {e}", self.state_path.display()));
         }
     }
 
@@ -84,21 +80,21 @@ impl Daemon {
         self.backend.perf_mode_raw().ok().and_then(PerfMode::from_raw)
     }
 
-    /// Вернуть сохранённые режим, профиль и лимит заряда, если в прошивке другие.
+    /// Restore saved mode, profile and charge limit if different from firmware.
     fn reapply(&mut self, reason: &str) {
         if let Some(mode) = self.saved.perf_mode {
             if self.current_mode() != Some(mode) {
                 match backend::apply_perf_mode(self.backend.as_mut(), mode) {
-                    Ok(()) => log(&format!("режим «{}» восстановлен ({reason})", mode.name())),
-                    Err(e) => log(&format!("режим «{}» не восстановлен ({reason}): {e}", mode.name())),
+                    Ok(()) => log(&format!("restored mode '{}' ({reason})", mode.name())),
+                    Err(e) => log(&format!("failed to restore mode '{}' ({reason}): {e}", mode.name())),
                 }
             }
         }
         if let Some(p) = self.saved.charge_profile {
             if self.backend.charge_profile().ok() != Some(p) {
                 match backend::apply_charge_profile(self.backend.as_mut(), p) {
-                    Ok(()) => log(&format!("профиль заряда «{}» восстановлен ({reason})", p.name())),
-                    Err(e) => log(&format!("профиль заряда «{}» не восстановлен ({reason}): {e}", p.name())),
+                    Ok(()) => log(&format!("restored charge profile '{}' ({reason})", p.name())),
+                    Err(e) => log(&format!("failed to restore charge profile '{}' ({reason}): {e}", p.name())),
                 }
             }
         }
@@ -108,8 +104,8 @@ impl Daemon {
             });
             if !ok {
                 match backend::apply_charge_limit(self.backend.as_mut(), p) {
-                    Ok(()) => log(&format!("лимит заряда {p}% восстановлен ({reason})")),
-                    Err(e) => log(&format!("лимит заряда {p}% не восстановлен ({reason}): {e}")),
+                    Ok(()) => log(&format!("restored charge limit of {p}% ({reason})")),
+                    Err(e) => log(&format!("failed to restore charge limit of {p}% ({reason}): {e}")),
                 }
             }
         }
@@ -117,15 +113,15 @@ impl Daemon {
         if let (Some(c), Some(k)) = (self.saved.kbd_color, kbd) {
             if k.color.is_some_and(|now| now != c) {
                 if let Err(e) = self.backend.set_kbd_color(c) {
-                    log(&format!("цвет подсветки не восстановлен ({reason}): {e}"));
+                    log(&format!("failed to restore backlight color ({reason}): {e}"));
                 }
             }
         }
         if let (Some(b), Some(k)) = (self.saved.kbd_brightness, kbd) {
             if k.brightness != b {
                 match self.backend.set_kbd_brightness(b) {
-                    Ok(()) => log(&format!("подсветка {b}/{} восстановлена ({reason})", k.max_brightness)),
-                    Err(e) => log(&format!("подсветка не восстановлена ({reason}): {e}")),
+                    Ok(()) => log(&format!("restored backlight brightness {b}/{} ({reason})", k.max_brightness)),
+                    Err(e) => log(&format!("failed to restore backlight ({reason}): {e}")),
                 }
             }
         }
@@ -133,35 +129,34 @@ impl Daemon {
         if let Some(v) = self.saved.usb_powershare {
             if self.backend.usb_powershare().ok() == Some(!v) {
                 if let Err(e) = self.backend.set_usb_powershare(v) {
-                    log(&format!("USB у выключенного ноутбука не восстановлено ({reason}): {e}"));
+                    log(&format!("failed to restore USB power while off ({reason}): {e}"));
                 }
             }
         }
         if let Some(v) = self.saved.ac_auto_boot {
             if self.backend.ac_auto_boot().ok() == Some(!v) {
                 if let Err(e) = self.backend.set_ac_auto_boot(v) {
-                    log(&format!("включение от зарядки не восстановлено ({reason}): {e}"));
+                    log(&format!("failed to restore power on AC connect ({reason}): {e}"));
                 }
             }
         }
         if self.fan_max && self.backend.fan_max().ok() == Some(false) {
             match backend::apply_fan_max(self.backend.as_mut(), true) {
-                Ok(()) => log(&format!("вентиляторы на максимум восстановлены ({reason})")),
-                Err(e) => log(&format!("вентиляторы на максимум не восстановлены ({reason}): {e}")),
+                Ok(()) => log(&format!("restored maximum fan speed ({reason})")),
+                Err(e) => log(&format!("failed to restore maximum fan speed ({reason}): {e}")),
             }
         }
         self.last_mode = self.current_mode();
     }
 
-    /// Лимит заряда; прошивочный профиль при этом — `high_capacity`: щадящие
-    /// профили прошивки урезают ёмкость, которую батарея считает полной, и
-    /// вместе с лимитом батарея недозаряжалась бы вдвойне.
+    /// Keep the firmware profile at high_capacity when limiting charge. Other profiles reduce reported
+    /// full capacity and would apply a second reduction.
     fn set_charge_limit(&mut self, percent: u8) -> backend::Result<()> {
-        // Проверяем до смены профиля: даже «limit off» не должен сбрасывать stationary.
+        // Check support before changing the profile so even limit off preserves stationary.
         if !self.has_limit {
             return Err(backend::Error::Unsupported(Diagnostic::new(
                 "err.limit_unsupported",
-                "лимит в процентах недоступен на этой модели. Для выбора профиля используйте openrevo charge",
+                "this model does not support percentage limits. Use openrevo charge to select a profile",
                 vec![],
             )));
         }
@@ -175,15 +170,14 @@ impl Daemon {
         Ok(())
     }
 
-    /// Состояние от прошлых версий: профиль без лимита. Переводим в лимит;
-    /// `true` — состояние поменялось, его надо применить.
+    /// Migrate older profile-only settings to a limit. Return true when the new state needs applying.
     fn migrate_charge_profile(&mut self) -> bool {
         if !self.has_limit || self.saved.charge_limit.is_some() {
             return false;
         }
         match self.saved.charge_profile {
             Some(p) if p != ChargeProfile::HighCapacity => {
-                log(&format!("профиль заряда «{}» теперь задаётся лимитом {}%", p.name(), p.limit_percent()));
+                log(&format!("charge profile '{}' now uses a {}% limit", p.name(), p.limit_percent()));
                 self.saved.charge_profile = Some(ChargeProfile::HighCapacity);
                 self.saved.charge_limit = Some(p.limit_percent());
                 self.save();
@@ -204,23 +198,23 @@ impl Daemon {
             .ok()
         }
         let mut errors = Vec::new();
-        let perf_mode_raw = ok(&mut errors, self.backend.perf_mode_raw(), "err.prefix.perf", "режим");
+        let perf_mode_raw = ok(&mut errors, self.backend.perf_mode_raw(), "err.prefix.perf", "mode");
         let fw_profile =
-            ok(&mut errors, self.backend.charge_profile(), "err.prefix.charge_profile", "профиль заряда");
+            ok(&mut errors, self.backend.charge_profile(), "err.prefix.charge_profile", "charge profile");
         let (charge_profile, charge_limit) = if self.has_limit {
-            let limit = ok(&mut errors, self.backend.charge_limit(), "err.prefix.charge_limit", "лимит заряда");
+            let limit = ok(&mut errors, self.backend.charge_limit(), "err.prefix.charge_limit", "charge limit");
             (limit.and_then(|l| ChargeProfile::from_limit(l.effective_percent())), limit)
         } else {
             (fw_profile, None)
         };
         let fan_max = self.backend.fan_max().ok();
-        // Есть не на всех моделях — ошибку не показываем.
+        // Optional feature. Suppress errors on unsupported models.
         let kbd_backlight = self.backend.kbd_backlight().ok();
         let usb_powershare = self.backend.usb_powershare().ok();
         let ac_auto_boot = self.backend.ac_auto_boot().ok();
         let battery_cycles = self.backend.battery_cycles().ok();
         let charge_voltage = self.backend.charge_voltage().ok();
-        // Есть не на всех моделях — ошибку не показываем.
+        // Optional feature. Suppress errors on unsupported models.
         let fn_lock = self.backend.fn_lock().ok();
         let fan1_pct = self.backend.fan_raw(0).ok().map(fan_percent);
         let fan2_pct = self.backend.fan_raw(1).ok().map(fan_percent);
@@ -229,7 +223,7 @@ impl Daemon {
             errors.push(Diagnostic::new(
                 "err.no_modes_board",
                 format!(
-                    "драйвер не включил режимы для платы «{}» — переключение режимов недоступно",
+                    "driver did not enable modes for board '{}', mode switching unavailable",
                     self.sysinfo.board
                 ),
                 vec![self.sysinfo.board.clone()],
@@ -262,7 +256,7 @@ impl Daemon {
         let result = match req {
             Request::Status => Ok(()),
             Request::SetPerfMode { mode } => backend::apply_perf_mode(self.backend.as_mut(), mode).map(|()| {
-                log(&format!("режим «{}»", mode.name()));
+                log(&format!("mode '{}'", mode.name()));
                 self.last_mode = Some(mode);
                 self.saved.perf_mode = Some(mode);
                 self.save();
@@ -270,21 +264,21 @@ impl Daemon {
             Request::SetChargeProfile { profile } if self.has_limit => {
                 let percent = profile.limit_percent();
                 self.set_charge_limit(percent)
-                    .map(|()| log(&format!("профиль заряда «{}»: лимит {percent}%", profile.name())))
+                    .map(|()| log(&format!("charge profile '{}', limit {percent}%", profile.name())))
             }
             Request::SetChargeProfile { profile } => {
                 backend::apply_charge_profile(self.backend.as_mut(), profile).map(|()| {
-                    log(&format!("профиль заряда «{}»", profile.name()));
+                    log(&format!("charge profile '{}'", profile.name()));
                     self.saved.charge_profile = Some(profile);
                     self.save();
                 })
             }
             Request::SetChargeLimit { percent } => {
-                self.set_charge_limit(percent).map(|()| log(&format!("лимит заряда {percent}%")))
+                self.set_charge_limit(percent).map(|()| log(&format!("charge limit {percent}%")))
             }
             Request::SetFnLock { enabled } => self.backend.set_fn_lock(enabled),
             Request::SetFanMax { enabled } => backend::apply_fan_max(self.backend.as_mut(), enabled).map(|()| {
-                log(&format!("вентиляторы на максимум: {}", if enabled { "вкл" } else { "выкл" }));
+                log(&format!("maximum fan speed: {}", if enabled { "on" } else { "off" }));
                 self.fan_max = enabled;
             }),
             Request::SetKbdBrightness { brightness } => {
@@ -299,24 +293,24 @@ impl Daemon {
                 self.save();
             }),
             Request::SetUsbPowershare { enabled } => self.backend.set_usb_powershare(enabled).map(|()| {
-                log(&format!("USB у выключенного ноутбука: {}", if enabled { "вкл" } else { "выкл" }));
+                log(&format!("USB power while off: {}", if enabled { "on" } else { "off" }));
                 self.saved.usb_powershare = Some(enabled);
                 self.save();
             }),
             Request::SetAcAutoBoot { enabled } => self.backend.set_ac_auto_boot(enabled).map(|()| {
-                log(&format!("включение от зарядки: {}", if enabled { "вкл" } else { "выкл" }));
+                log(&format!("power on AC connect: {}", if enabled { "on" } else { "off" }));
                 self.saved.ac_auto_boot = Some(enabled);
                 self.save();
             }),
             Request::Reapply => {
-                self.reapply("по запросу");
+                self.reapply("user request");
                 Ok(())
             }
         };
         match result {
             Ok(()) => Response::Ok { status: self.status() },
             Err(e) => {
-                log(&format!("ошибка: {e}"));
+                log(&format!("error: {e}"));
                 Response::Error { diagnostic: e.into_diagnostic() }
             }
         }
@@ -324,22 +318,22 @@ impl Daemon {
 }
 
 fn log(msg: &str) {
-    // stderr попадает в journald при запуске через systemd.
+    // systemd forwards stderr to journald.
     eprintln!("{msg}");
 }
 
 fn usage() -> ! {
     eprintln!(
-        "использование: openrevod [--mock] [--socket ПУТЬ] [--state ПУТЬ]\n\
-         \n  --mock     эмуляция прошивки (для разработки без ноутбука)\n\
-         \x20 --socket   путь к сокету (по умолчанию {DEFAULT_SOCKET})\n\
-         \x20 --state    файл настроек (по умолчанию {DEFAULT_STATE})"
+        "Usage: openrevod [--mock] [--socket PATH] [--state PATH]\n\
+         \n  --mock     emulate firmware for development without hardware\n\
+         \x20 --socket   socket path (default {DEFAULT_SOCKET})\n\
+         \x20 --state    settings file (default {DEFAULT_STATE})"
     );
     std::process::exit(2)
 }
 
-/// `uniwill_wmi` поднимает интерфейс примерно через секунду после загрузки
-/// модуля, а до этого tuxedo_io отвечает «не Uniwill» — ждём.
+/// Wait for uniwill_wmi initialization. For about one second tuxedo_io reports a missing Uniwill
+/// interface.
 const DRIVER_WAIT: Duration = Duration::from_secs(15);
 
 fn open_driver() -> backend::Result<TuxedoIo> {
@@ -353,7 +347,7 @@ fn open_driver() -> backend::Result<TuxedoIo> {
     }
 }
 
-/// Время с загрузки, включая сон (в отличие от `Instant`, который сон не считает).
+/// Time since boot including suspend, which Instant excludes.
 fn boottime() -> Option<f64> {
     fs::read_to_string("/proc/uptime")
         .ok()?
@@ -363,7 +357,7 @@ fn boottime() -> Option<f64> {
         .ok()
 }
 
-/// Следит за сном, сменой режима в обход демона и потреблением CPU.
+/// Track suspend, external mode changes and CPU power.
 fn watcher(daemon: Arc<Mutex<Daemon>>) {
     let start = Instant::now();
     let base = boottime().unwrap_or(0.0);
@@ -390,17 +384,17 @@ fn watcher(daemon: Arc<Mutex<Daemon>>) {
         let mut d = daemon.lock().unwrap();
         d.cpu_power_w = cpu_power;
         if resumed {
-            d.reapply("выход из сна");
+            d.reapply("resume");
             continue;
         }
         let last = d.last_mode;
         if let Some(m) = d.current_mode().filter(|&m| Some(m) != last) {
-            log(&format!("режим сменился в обход демона: «{}»", m.name()));
+            log(&format!("mode changed outside the daemon to '{}'", m.name()));
             d.last_mode = Some(m);
             d.saved.perf_mode = Some(m);
             d.save();
         }
-        // Яркость, поставленную клавишей Fn, тоже вернём после загрузки.
+        // Restore Fn-key brightness changes after reboot too.
         let last_kbd = d.last_kbd;
         if let Some(b) = d.backend.kbd_backlight().ok().map(|k| k.brightness).filter(|&b| Some(b) != last_kbd) {
             d.last_kbd = Some(b);
@@ -419,7 +413,7 @@ fn serve(stream: UnixStream, daemon: Arc<Mutex<Daemon>>) {
         let resp = match serde_json::from_str::<Request>(&line) {
             Ok(req) => daemon.lock().unwrap().handle(req),
             Err(e) => Response::Error {
-                diagnostic: Diagnostic::new("err.bad_request", format!("неверный запрос: {e}"), vec![e.to_string()]),
+                diagnostic: Diagnostic::new("err.bad_request", format!("invalid request: {e}"), vec![e.to_string()]),
             },
         };
         let mut out = serde_json::to_string(&resp).expect("serialize");
@@ -474,24 +468,24 @@ fn main() {
         last_mode: None,
         last_kbd: None,
     };
-    log(&format!("бэкенд: {}", daemon.backend.describe()));
+    log(&format!("backend: {}", daemon.backend.describe()));
     if !mock && !daemon.sysinfo.is_mechrevo() {
         log(&format!(
-            "внимание: производитель «{}» — модель вне списка поддерживаемых ноутбуков MECHREVO",
+            "warning: vendor '{}', model not on the list of supported MECHREVO laptops",
             daemon.sysinfo.vendor
         ));
     }
 
     if first_run {
-        // Первый запуск: запоминаем то, что уже стоит, а не сбрасываем.
+        // On first launch, adopt the current settings.
         daemon.saved.perf_mode = daemon.current_mode();
         daemon.saved.charge_profile = daemon.backend.charge_profile().ok();
         daemon.save();
         daemon.last_mode = daemon.current_mode();
-        log("первый запуск: настройки взяты из прошивки");
+        log("first run, imported firmware settings");
     }
     if daemon.migrate_charge_profile() || !first_run {
-        daemon.reapply("запуск");
+        daemon.reapply("startup");
     }
 
     let daemon = Arc::new(Mutex::new(daemon));
@@ -505,12 +499,12 @@ fn main() {
         let _ = fs::create_dir_all(dir);
     }
     let listener = UnixListener::bind(&socket).unwrap_or_else(|e| {
-        log(&format!("не удалось открыть сокет {socket}: {e}"));
+        log(&format!("failed to open socket {socket}: {e}"));
         std::process::exit(1);
     });
-    // Клиенты работают от обычного пользователя; набор команд ограничен.
+    // Unprivileged clients can issue only the supported commands.
     let _ = fs::set_permissions(&socket, fs::Permissions::from_mode(0o666));
-    log(&format!("слушаю {socket}"));
+    log(&format!("listening on {socket}"));
 
     for stream in listener.incoming().flatten() {
         let d = daemon.clone();
@@ -543,7 +537,7 @@ mod tests {
         let reply = d.handle(Request::SetChargeLimit { percent: 5 });
         let json = serde_json::to_string(&reply).unwrap();
         let Response::Error { diagnostic } = serde_json::from_str(&json).unwrap() else {
-            panic!("ожидалась ошибка лимита");
+            panic!("expected charge limit error");
         };
         assert_eq!(diagnostic.code, "err.limit_range");
         assert_eq!(diagnostic.args, ["5", "40", "100"]);
@@ -572,7 +566,7 @@ mod tests {
                 assert_eq!(d.saved.charge_profile, Some(profile));
             }
         }
-        // Состояние, перенесённое с платы с процентным лимитом.
+        // Settings migrated from a board with percentage limits.
         d.saved.charge_limit = Some(60);
         d.backend.set_charge_profile(ChargeProfile::HighCapacity).unwrap();
         d.reapply("test");

@@ -4,7 +4,7 @@ set -e
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
 fi
-# Настройки демона удаляются только при полном удалении (apt purge).
+# Remove daemon settings only on apt purge.
 if [ "$1" = purge ]; then
     rm -rf /var/lib/openrevo
 fi

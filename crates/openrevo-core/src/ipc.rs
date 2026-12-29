@@ -1,5 +1,4 @@
-//! Протокол между демоном (root) и клиентами (GUI, CLI):
-//! одна JSON-строка запроса — одна JSON-строка ответа через Unix-сокет.
+//! One JSON line per request and response over a Unix socket between openrevod and its clients.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -13,7 +12,7 @@ use crate::sysinfo::SysInfo;
 
 pub const DEFAULT_SOCKET: &str = "/run/openrevo.sock";
 
-/// Путь к сокету: `$OPENREVO_SOCKET` или системный по умолчанию.
+/// Use OPENREVO_SOCKET or the system default.
 pub fn socket_path() -> String {
     std::env::var("OPENREVO_SOCKET").unwrap_or_else(|_| DEFAULT_SOCKET.to_string())
 }
@@ -24,66 +23,65 @@ pub enum Request {
     Status,
     SetPerfMode { mode: PerfMode },
     SetChargeProfile { profile: ChargeProfile },
-    /// Лимит заряда, %; 100 — без лимита.
+    /// Charge limit in percent. 100 disables the limit.
     SetChargeLimit { percent: u8 },
     SetFnLock { enabled: bool },
-    /// Вентиляторы на максимум.
+    /// Run fans at maximum speed.
     SetFanMax { enabled: bool },
-    /// Яркость подсветки клавиатуры; 0 — выключить.
+    /// Keyboard brightness. Zero turns the backlight off.
     SetKbdBrightness { brightness: u8 },
     SetKbdColor { color: [u8; 3] },
     SetUsbPowershare { enabled: bool },
     SetAcAutoBoot { enabled: bool },
-    /// Повторно применить сохранённые режим, профиль и лимит заряда.
+    /// Restore saved mode, charging profile and limit.
     Reapply,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Status {
     pub backend: String,
-    /// Сырой `0x0751` (см. [`PerfMode::from_raw`]).
+    /// Raw 0x0751 value (see [`PerfMode::from_raw`]).
     pub perf_mode_raw: Option<u8>,
-    /// Режим, который демон сохранил и восстанавливает.
+    /// Mode saved for restoration by the daemon.
     #[serde(default)]
     pub perf_mode_saved: Option<PerfMode>,
-    /// Сколько режимов включил драйвер (3 — плата в списке, 0 — нет).
+    /// Enabled modes (3 for listed boards, 0 otherwise).
     #[serde(default)]
     pub profiles_available: i32,
-    /// Если драйвер умеет лимит заряда — профиль по лимиту
-    /// ([`ChargeProfile::from_limit`]; `None` при лимите, заданном вручную),
-    /// иначе — прошивочный профиль.
+    /// Derive the profile from the limit where supported (None for custom limits). Otherwise use the
+    /// firmware profile.
     pub charge_profile: Option<ChargeProfile>,
-    /// `None` — драйвер не поддерживает лимит для этой модели.
+    /// None if the driver lacks charge limit support on this model.
     #[serde(default)]
     pub charge_limit: Option<ChargeLimit>,
     #[serde(default)]
     pub fn_lock: Option<bool>,
-    /// Вентиляторы, проценты.
+    /// Fan speeds as percentages.
     #[serde(default)]
     pub fan1_pct: Option<u8>,
     #[serde(default)]
     pub fan2_pct: Option<u8>,
-    /// Вентиляторы на максимум (бит `0x40` в `0x0751`).
+    /// Maximum fan speed (bit 0x40 of 0x0751).
     #[serde(default)]
     pub fan_max: Option<bool>,
     #[serde(default)]
     pub kbd_backlight: Option<KbdBacklight>,
-    /// Питание USB у выключенного ноутбука.
+    /// Supply USB power while shut down.
     #[serde(default)]
     pub usb_powershare: Option<bool>,
-    /// Включаться при подключении зарядки.
+    /// Power on when AC is connected.
     #[serde(default)]
     pub ac_auto_boot: Option<bool>,
-    /// Циклы батареи.
+    /// Battery cycles.
     #[serde(default)]
     pub battery_cycles: Option<u16>,
-    /// До какого напряжения EC заряжает батарею.
+    /// Charge voltage selected by the EC.
     #[serde(default)]
     pub charge_voltage: Option<ChargeVoltage>,
-    /// Температура CPU, по которой EC управляет вентиляторами, °C.
+    /// CPU temperature used for EC fan control in °C.
     #[serde(default)]
     pub ec_cpu_temp: Option<u8>,
-    /// Потребление пакета CPU за последние ~2 с, ватты.
+    /// CPU package power in watts over the last two seconds.
     #[serde(default)]
     pub cpu_power_w: Option<f64>,
     pub errors: Vec<Diagnostic>,
@@ -105,9 +103,9 @@ pub enum Response {
 
 #[derive(Debug, Clone)]
 pub enum IpcError {
-    /// Демон недоступен.
+    /// Daemon unreachable.
     Connect(Diagnostic),
-    /// Демон ответил ошибкой (связь есть).
+    /// Daemon returned an error over a working connection.
     Daemon(Diagnostic),
 }
 
@@ -131,7 +129,7 @@ fn send(req: &Request) -> Result<Response, IpcError> {
     let conn = |e: std::io::Error| {
         IpcError::Connect(Diagnostic::new(
             "err.connection",
-            format!("нет связи с демоном openrevod ({path}): {e}"),
+            format!("cannot connect to openrevod ({path}): {e}"),
             vec![path.clone(), e.to_string()],
         ))
     };
@@ -147,7 +145,7 @@ fn send(req: &Request) -> Result<Response, IpcError> {
     serde_json::from_str::<Response>(&reply).map_err(|e| {
         IpcError::Connect(Diagnostic::new(
             "err.bad_reply",
-            format!("непонятный ответ демона: {e}: {reply}"),
+            format!("invalid daemon response: {e}: {reply}"),
             vec![e.to_string(), reply.clone()],
         ))
     })

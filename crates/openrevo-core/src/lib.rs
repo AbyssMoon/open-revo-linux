@@ -1,5 +1,4 @@
-//! Управление ноутбуками MECHREVO (платформа Uniwill / TongFang) в Linux
-//! через драйвер tuxedo-drivers с патчами для MECHREVO.
+//! Linux support for MECHREVO laptops on Uniwill / TongFang using patched tuxedo-drivers.
 
 pub mod acpi_events;
 pub mod backend;

@@ -1,6 +1,5 @@
-//! События ACPI из ядра: generic netlink, семейство `acpi_event`
-//! (то же, что слушает `acpid`). WMI-уведомления приходят как
-//! `wmi PNP0C14:00 0x20` — без данных, номер события читается из прошивки.
+//! Kernel ACPI events via the acpi_event generic netlink family used by acpid. WMI sends only a
+//! notification (wmi PNP0C14:00 0x20). Read the event number from firmware.
 
 use std::io;
 use std::mem;
@@ -23,7 +22,7 @@ pub struct Listener {
     fd: OwnedFd,
 }
 
-/// Атрибуты netlink: (тип, данные).
+/// Netlink attributes as (type, payload).
 fn attrs(mut b: &[u8]) -> Vec<(u16, &[u8])> {
     let mut out = Vec::new();
     while b.len() >= 4 {
@@ -38,7 +37,7 @@ fn attrs(mut b: &[u8]) -> Vec<(u16, &[u8])> {
     out
 }
 
-/// Сообщения netlink из одного `recv`: (тип, тело после заголовка).
+/// Messages from one recv as (type, payload after header).
 fn messages(mut b: &[u8]) -> Vec<(u16, &[u8])> {
     let mut out = Vec::new();
     while b.len() >= NLMSG_HDR {
@@ -60,7 +59,7 @@ fn c_str(b: &[u8]) -> String {
 
 impl Listener {
     pub fn open() -> io::Result<Self> {
-        // SAFETY: обычные вызовы сокетного API; дескриптор сразу переходит в OwnedFd.
+        // SAFETY: Standard socket calls. OwnedFd takes ownership immediately.
         let fd = unsafe {
             libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::NETLINK_GENERIC)
         };
@@ -96,7 +95,7 @@ impl Listener {
         Ok(l)
     }
 
-    /// Номер multicast-группы `acpi_mc_group` (CTRL_CMD_GETFAMILY).
+    /// Resolve the acpi_mc_group multicast ID with CTRL_CMD_GETFAMILY.
     fn resolve_group(&self) -> io::Result<u32> {
         let mut attr = Vec::new();
         attr.extend_from_slice(&((4 + FAMILY.len()) as u16).to_ne_bytes());
@@ -141,7 +140,7 @@ impl Listener {
                 }
             }
         }
-        Err(io::Error::new(io::ErrorKind::NotFound, "нет группы acpi_mc_group"))
+        Err(io::Error::new(io::ErrorKind::NotFound, "acpi_mc_group not found"))
     }
 
     fn recv(&self) -> io::Result<Vec<u8>> {
@@ -154,7 +153,7 @@ impl Listener {
         Ok(buf)
     }
 
-    /// Ждёт следующую пачку событий.
+    /// Wait for the next batch of events.
     pub fn next(&self) -> io::Result<Vec<AcpiEvent>> {
         let buf = self.recv()?;
         let mut out = Vec::new();

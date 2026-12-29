@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Рисует SVG-иконки интерфейса.
+"""Generate SVG icons for the interface.
 
     python3 scripts/gen-icons.py   → crates/openrevo-gui/qml/img/
 
-* mode_*.svg, tray_*.svg — режимы: шкала-«спидометр» с цветом режима и символом
-  (стиль micontrol-linux); tray_* — то же на тёмном круге;
-* charge_*.svg — профили заряда: батарея, заполненная до уровня профиля;
-* fan.svg — вентилятор для карточки «сейчас»;
-* nav_*.svg — контурные иконки меню слева (nav_X_on — выбранный пункт).
+* mode_*.svg and tray_*.svg use a gauge with a mode-specific color and symbol
+  (inspired by micontrol-linux). Tray icons use a dark circular background.
+* charge_*.svg shows a battery filled to the selected profile level.
+* fan.svg represents the fan on the live status card.
+* nav_*.svg contains sidebar icons (nav_X_on marks the selected item).
 
-После правки пересоберите GUI: иконки встроены в ресурсы (список — в build.rs).
+Rebuild the GUI after editing. The resource list lives in build.rs.
 """
 import math
 from pathlib import Path
@@ -17,9 +17,9 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "crates/openrevo-gui/qml/img"
 OUT.mkdir(parents=True, exist_ok=True)
 
-# --- режимы ------------------------------------------------------------------
+# Performance modes
 
-# режим: (доля шкалы, цвет, символ)
+# Mode maps to gauge fraction, color and symbol.
 MODES = {
     "office": (0.25, "#38bdf8", "moon"),
     "balanced": (0.5, "#34d399", "equal"),
@@ -27,7 +27,7 @@ MODES = {
 }
 
 GLYPHS = {
-    # полумесяц: дуга внешней окружности (50,52 r15) и внутренней (57,46 r12)
+    # Crescent from circles centered at (50,52) and (57,46) with radii 15 and 12.
     "moon": '<path d="M64.64 55.25 A15 15 0 1 1 49.02 37.03 A12 12 0 0 0 64.64 55.25 Z" fill="{c}"/>',
     "equal": '<g stroke="{c}" stroke-width="5" stroke-linecap="round">'
              '<line x1="39" y1="46" x2="61" y2="46"/><line x1="39" y1="58" x2="61" y2="58"/></g>',
@@ -77,12 +77,12 @@ def gauge(frac, color, glyph, background=False):
 for name, (frac, color, glyph) in MODES.items():
     (OUT / f"mode_{name}.svg").write_text(gauge(frac, color, glyph))
     (OUT / f"tray_{name}.svg").write_text(gauge(frac, color, glyph, background=True))
-# Режим неизвестен / нет связи с демоном.
+# Unknown mode or daemon offline.
 (OUT / "tray_unknown.svg").write_text(gauge(0, "#9ca3af", "equal", background=True))
 
-# --- профили заряда ----------------------------------------------------------
+# Charging profiles
 
-# профиль: (доля заполнения, цвет)
+# Profile maps to fill level and color.
 CHARGE = {
     "high_capacity": (1.0, "#fbbf24"),
     "balanced": (0.8, "#34d399"),
@@ -91,7 +91,7 @@ CHARGE = {
 
 
 def battery(frac, color):
-    # Корпус 16..80 по x, 30..70 по y; заливка внутри с отступом 6.
+    # Body spans x=16..80 and y=30..70. Inset the fill by 6.
     x0, x1 = 22, 74
     fill = (x1 - x0) * frac
     return (
@@ -108,7 +108,7 @@ def battery(frac, color):
 for name, (frac, color) in CHARGE.items():
     (OUT / f"charge_{name}.svg").write_text(battery(frac, color))
 
-# --- вентилятор --------------------------------------------------------------
+# Fan
 
 blades = []
 for i in range(4):
@@ -122,24 +122,24 @@ for i in range(4):
     + '<circle cx="50" cy="50" r="7" fill="#1f1f1f" stroke="#8a8a8a" stroke-width="3"/></svg>\n'
 )
 
-# --- меню слева --------------------------------------------------------------
+# Sidebar
 
-# Серый читается и на светлой, и на тёмной теме; выбранный — цвет выделения Fusion.
+# Gray works on light and dark themes. Use the Fusion highlight for selected items.
 NAV_COLORS = {"": "#7b8189", "_on": "#2f7fc1"}
 
 NAV = {
-    # шкала-спидометр со стрелкой
+    # Gauge with needle.
     "perf": '<path d="M4.6 17.5 A8.5 8.5 0 1 1 19.4 17.5"/>'
             '<path d="M12 13.5 L16 9"/><circle cx="12" cy="13.5" r="1.3" fill="{c}"/>',
-    # батарея с молнией
+    # Battery with lightning bolt.
     "battery": '<rect x="2.5" y="7" width="17" height="10" rx="2.5"/>'
                '<path d="M21.5 10.5 V13.5"/>'
                '<path d="M11.8 9 L9 12.3 H12.2 L10.2 15" stroke-width="1.6"/>',
-    # клавиатура
+    # Keyboard.
     "keys": '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/>'
             '<path d="M6 9.5 H6.01 M9.3 9.5 H9.31 M12.6 9.5 H12.61 M15.9 9.5 H15.91 M18 9.5 H18.01'
             ' M7.5 12.2 H7.51 M10.8 12.2 H10.81 M14.1 12.2 H14.11 M17 12.2 H17.01 M8 15 H16" stroke-width="1.9"/>',
-    # микросхема процессора
+    # CPU.
     "system": '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="0.8"/>'
               '<path d="M9.5 3 V6 M14.5 3 V6 M9.5 18 V21 M14.5 18 V21'
               ' M3 9.5 H6 M3 14.5 H6 M18 9.5 H21 M18 14.5 H21"/>',
@@ -158,4 +158,4 @@ for name, body in NAV.items():
     for suffix, color in NAV_COLORS.items():
         (OUT / f"nav_{name}{suffix}.svg").write_text(nav(body, color))
 
-print("готово:", OUT)
+print("Done:", OUT)
