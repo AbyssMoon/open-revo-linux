@@ -89,6 +89,10 @@ fi
 %dir %{_sharedstatedir}/openrevo
 
 %changelog
+* Tue Dec 29 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.5.0-1
+- Переключение между русским, английским и упрощённым китайским в окне и трее
+- Структурированные сообщения об ошибках между демоном и клиентами
+
 * Mon Dec 21 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.4.3-1
 - Три режима WUJIE 15X PRO с любыми BIOS и EC, замеры мощности от сети и батареи
 

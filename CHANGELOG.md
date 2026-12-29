@@ -1,5 +1,16 @@
 # Изменения
 
+## 0.5.0
+
+- В разделе «Система» теперь можно выбрать русский, английский или упрощённый китайский. Окно и меню в трее переключаются сразу, приложение запоминает выбор.
+- Переведены предупреждения и сообщения об ошибках в окне. CLI и журнал демона остаются на русском.
+- При обновлении установите GUI, CLI и демон из одного выпуска. Изменился формат передачи ошибок. Если приложение открыто в трее, выйдите из него и запустите заново.
+- Спасибо [@xingyuan06](https://github.com/xingyuan06) за переводы, переключатель языка и китайскую документацию в [PR #5](https://github.com/AbyssMoon/open-revo-linux/pull/5)!
+
+[English](https://github.com/AbyssMoon/open-revo-linux/blob/v0.5.0/README.en.md) — Choose your interface language under **System → Interface language**.
+
+[简体中文](https://github.com/AbyssMoon/open-revo-linux/blob/v0.5.0/README.zh.md) — 在「系统 → 界面语言」中切换语言，立即生效。
+
 ## 0.4.3
 
 - На [MECHREVO WUJIE 15X PRO](https://github.com/AbyssMoon/open-revo-linux/blob/v0.4.3/README.md#15x-pro) (`WUJIE Series-X5SP4NAG`) «Офис», «Баланс» и «Турбо» теперь доступны с любыми версиями BIOS и EC. Обычная WUJIE 15X (`WUJIE15-GX5HRXG`) уже поддерживалась без привязки к прошивке.
